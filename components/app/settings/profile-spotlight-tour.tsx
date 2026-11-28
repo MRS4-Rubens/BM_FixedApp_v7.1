@@ -584,6 +584,8 @@ export function ProfileSpotlightTour({
           maxWidth: 'calc(100vw - 32px)',
         }}
       >
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[#98734f]" />
+
         <div className="mb-1 flex items-center justify-between gap-2">
           <h3 aria-live="polite" aria-atomic="true" className="font-heading text-base font-bold leading-snug text-slate-900">
             {currentStep.title}
