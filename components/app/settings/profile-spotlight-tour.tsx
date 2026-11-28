@@ -93,6 +93,53 @@ const TOUR_STEPS: readonly TourStep[] = [
   },
 ]
 
+const SPOTLIGHT_PADDING = 8
+const CARD_MARGIN = 16
+const CARD_GAP = 12
+const SCROLL_SETTLE_MS = 90
+
+function getCardPosition(rect: DOMRect | null, card: HTMLElement, placement: TourStep['placement']) {
+  const { innerWidth, innerHeight } = window
+  const { offsetWidth: width, offsetHeight: height } = card
+  if (!rect) {
+    return { left: (innerWidth - width) / 2, top: Math.max(CARD_MARGIN, (innerHeight - height) / 2) }
+  }
+
+  const top = rect.top - SPOTLIGHT_PADDING
+  const bottom = rect.bottom + SPOTLIGHT_PADDING
+  const above = top - CARD_MARGIN
+  const below = innerHeight - CARD_MARGIN - bottom
+  const preferredSpace = placement === 'top' ? above : below
+  const placeAbove = preferredSpace >= height + CARD_GAP ? placement === 'top' : above > below
+  const centerX = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
+
+  return {
+    left: Math.max(CARD_MARGIN, Math.min(innerWidth - width - CARD_MARGIN, centerX - width / 2)),
+    top: Math.max(
+      CARD_MARGIN,
+      Math.min(innerHeight - height - CARD_MARGIN, placeAbove ? top - height - CARD_GAP : bottom + CARD_GAP),
+    ),
+  }
+}
+
+function getTargetVisibility(element: HTMLElement) {
+  const rect = element.getBoundingClientRect()
+  const scroller = element.closest('[data-app-scroll-region]')?.getBoundingClientRect()
+  const left = Math.max(0, scroller?.left ?? 0) + SPOTLIGHT_PADDING
+  const top = Math.max(0, scroller?.top ?? 0) + SPOTLIGHT_PADDING
+  const right = Math.min(window.innerWidth, scroller?.right ?? window.innerWidth) - SPOTLIGHT_PADDING
+  const bottom = Math.min(window.innerHeight, scroller?.bottom ?? window.innerHeight) - SPOTLIGHT_PADDING
+
+  // A wide or tall section can fill the available space even when its edges extend past it.
+  const fits = (start: number, end: number, min: number, max: number) =>
+    Math.min(end, max) - Math.max(start, min) >= Math.min(end - start, max - min) - 1
+
+  return {
+    horizontally: fits(rect.left, rect.right, left, right),
+    vertically: fits(rect.top, rect.bottom, top, bottom),
+  }
+}
+
 interface ProfileSpotlightTourProps {
   isOpen: boolean
   isNewBusiness: boolean
@@ -112,7 +159,6 @@ export function ProfileSpotlightTour({
   // Step 0 is the welcome screen.
   const [stepIndex, setStepIndex] = useState(0)
   const currentStep = TOUR_STEPS[stepIndex - 1]
-  const target = currentStep?.target
   const [targetRect, setTargetRect] = useState<{
     target: TourTarget
     top: number
@@ -120,7 +166,7 @@ export function ProfileSpotlightTour({
     width: number
     height: number
   } | null>(null)
-  const [tooltipSize, setTooltipSize] = useState({ width: 430, height: 170 })
+  const [cardPosition, setCardPosition] = useState<{ top: number; left: number } | null>(null)
   const [redirectCount, setRedirectCount] = useState(2)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement | null>(null)
@@ -128,20 +174,20 @@ export function ProfileSpotlightTour({
   const closeTour = useCallback(() => {
     setStepIndex(0)
     setTargetRect(null)
+    setCardPosition(null)
     onClose()
   }, [onClose])
 
   useEffect(() => {
-    if (!isOpen || !target || showCelebration) return
+    if (!isOpen || !currentStep || showCelebration) return
+    const { target, placement } = currentStep
+    const card = tooltipRef.current
+    if (!card) return
 
     const element = document.querySelector<HTMLElement>(`[data-tour-target="${target}"]`)
-    if (!element) return
-
-    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? 'instant'
-      : 'smooth'
-    const scrollOptions: ScrollIntoViewOptions = { behavior, block: 'center', inline: 'nearest' }
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const measure = () => {
+      if (!element) return
       const { top, left, width, height } = element.getBoundingClientRect()
       setTargetRect((previous) => {
         if (
@@ -157,57 +203,63 @@ export function ProfileSpotlightTour({
       })
     }
 
-    let clampTimer: ReturnType<typeof setTimeout> | undefined
-    const handleScroll = () => {
+    const positionCard = () => {
+      const next = getCardPosition(element?.getBoundingClientRect() ?? null, card, placement)
+      setCardPosition((previous) =>
+        previous?.top === next.top && previous.left === next.left ? previous : next,
+      )
+    }
+
+    let settleTimer: ReturnType<typeof setTimeout> | undefined
+    const positionAfterScroll = () => {
+      clearTimeout(settleTimer)
+      settleTimer = setTimeout(() => {
+        settleTimer = undefined
+        positionCard()
+      }, SCROLL_SETTLE_MS)
+    }
+
+    const handleScroll = (event: Event) => {
+      if (!element || (event.target instanceof Element && !event.target.contains(element))) return
+      // Track the field during scrolling and position the card once the page settles.
       measure()
-      clearTimeout(clampTimer)
-      clampTimer = setTimeout(() => {
-        const { top, bottom } = element.getBoundingClientRect()
-        if (bottom < 50 || top > window.innerHeight - 50) element.scrollIntoView(scrollOptions)
-      }, 350)
+      if (motion.matches) positionCard()
+      else positionAfterScroll()
     }
 
-    element.scrollIntoView(scrollOptions)
-    const frame = requestAnimationFrame(measure)
+    const handleResize = () => {
+      measure()
+      if (settleTimer === undefined) positionCard()
+    }
+
     document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
-    window.addEventListener('resize', measure)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
-    observer?.observe(element)
-
-    return () => {
-      cancelAnimationFrame(frame)
-      clearTimeout(clampTimer)
-      document.removeEventListener('scroll', handleScroll, true)
-      window.removeEventListener('resize', measure)
-      observer?.disconnect()
-    }
-  }, [isOpen, target, showCelebration])
-
-  // Measure the card again when its content or wrapping changes.
-  useEffect(() => {
-    if (!tooltipRef.current) return
-
-    const measure = () => {
-      if (tooltipRef.current) {
-        const r = tooltipRef.current.getBoundingClientRect()
-        if (r.width > 0 && r.height > 0) {
-          setTooltipSize({ width: r.width, height: r.height })
+    window.addEventListener('resize', handleResize)
+    const frame = requestAnimationFrame(() => {
+      if (element) {
+        const { horizontally, vertically } = getTargetVisibility(element)
+        if (!horizontally || !vertically) {
+          element.scrollIntoView({
+            behavior: motion.matches ? 'instant' : 'smooth',
+            block: vertically ? 'nearest' : 'center',
+            inline: 'nearest',
+          })
+          if (!motion.matches) positionAfterScroll()
         }
       }
-    }
+      handleResize()
+    })
 
-    measure()
-
-    let ro: ResizeObserver | null = null
-    if (typeof ResizeObserver !== 'undefined' && tooltipRef.current) {
-      ro = new ResizeObserver(measure)
-      ro.observe(tooltipRef.current)
-    }
-
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleResize)
+    observer?.observe(card)
+    if (element) observer?.observe(element)
     return () => {
-      if (ro) ro.disconnect()
+      cancelAnimationFrame(frame)
+      clearTimeout(settleTimer)
+      document.removeEventListener('scroll', handleScroll, true)
+      window.removeEventListener('resize', handleResize)
+      observer?.disconnect()
     }
-  }, [stepIndex, isOpen])
+  }, [isOpen, currentStep, showCelebration])
 
   // Keep arrow keys available to the form controls.
   useEffect(() => {
@@ -400,8 +452,8 @@ export function ProfileSpotlightTour({
   // Step 0: Welcome Setup Modal
   if (stepIndex === 0) {
     return (
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-        <div data-viewport-dialog className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white px-4.5 pt-4.5 pb-4 sm:px-5.5 sm:pt-5 sm:pb-4.5 shadow-2xl animate-in zoom-in-95 duration-200 overflow-hidden">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+        <div data-viewport-dialog className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white px-4.5 pt-4.5 pb-4 sm:px-5.5 sm:pt-5 sm:pb-4.5 shadow-2xl overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
           
           <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
@@ -478,47 +530,14 @@ export function ProfileSpotlightTour({
 
   if (!currentStep) return null
 
-  const padding = 8
   const cutout = targetRect?.target === currentStep.target
     ? {
-        x: targetRect.left - padding,
-        y: targetRect.top - padding,
-        w: targetRect.width + padding * 2,
-        h: targetRect.height + padding * 2,
+        x: targetRect.left - SPOTLIGHT_PADDING,
+        y: targetRect.top - SPOTLIGHT_PADDING,
+        w: targetRect.width + SPOTLIGHT_PADDING * 2,
+        h: targetRect.height + SPOTLIGHT_PADDING * 2,
       }
     : null
-
-  const vpWidth = typeof window !== 'undefined' ? window.innerWidth : 1200
-  const vpHeight = typeof window !== 'undefined' ? window.innerHeight : 800
-
-  const tooltipWidth = Math.min(tooltipSize.width || 430, vpWidth - 32)
-  const tooltipHeight = tooltipSize.height || 170
-
-  let placement = currentStep.placement
-  if (cutout) {
-    const spaceAbove = cutout.y
-    const spaceBelow = vpHeight - (cutout.y + cutout.h)
-    const requiredSpace = tooltipHeight + 24
-    const preferredSpace = placement === 'top' ? spaceAbove : spaceBelow
-    if (preferredSpace < requiredSpace) {
-      placement = spaceAbove > spaceBelow ? 'top' : 'bottom'
-    }
-  }
-
-  // Horizontal coordinates centered on the cutout
-  const cutoutCenterX = cutout ? cutout.x + cutout.w / 2 : vpWidth / 2
-  const tooltipLeft = Math.max(16, Math.min(vpWidth - tooltipWidth - 16, cutoutCenterX - tooltipWidth / 2))
-
-  // Vertical coordinates (floating with clean 12px gap)
-  let tooltipTop = (vpHeight - tooltipHeight) / 2
-  if (cutout) {
-    if (placement === 'bottom') {
-      tooltipTop = cutout.y + cutout.h + 12
-    } else {
-      tooltipTop = cutout.y - tooltipHeight - 12
-    }
-  }
-  tooltipTop = Math.max(16, Math.min(vpHeight - tooltipHeight - 16, tooltipTop))
 
   return (
     <div className="fixed inset-0 z-[9998] overflow-hidden pointer-events-none">
@@ -556,70 +575,71 @@ export function ProfileSpotlightTour({
         ref={tooltipRef}
         role="region"
         aria-label="Guided Tour"
-        className="fixed z-50 pointer-events-auto max-h-[calc(100dvh-32px)] overflow-auto rounded-2xl border border-slate-200 bg-white px-4.5 py-3.5 text-slate-900 shadow-2xl"
+        className="fixed z-50 pointer-events-auto max-h-[calc(100dvh-32px)] overflow-auto rounded-2xl border border-slate-200 bg-white px-4.5 py-3.5 text-slate-900 shadow-2xl motion-safe:transition-[top,left] motion-safe:duration-[240ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]"
         style={{
-          top: tooltipTop,
-          left: tooltipLeft,
+          top: cardPosition?.top,
+          left: cardPosition?.left,
+          visibility: cardPosition ? undefined : 'hidden',
           width: 430,
           maxWidth: 'calc(100vw - 32px)',
         }}
       >
-        <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold tabular-nums text-emerald-800">
-            Step {stepIndex} of {TOUR_STEPS.length}
-          </span>
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h3 aria-live="polite" aria-atomic="true" className="font-heading text-base font-bold leading-snug text-slate-900">
+            {currentStep.title}
+          </h3>
           <button
             type="button"
             onClick={closeTour}
             aria-label="Close Tour"
-            className="-mr-1 rounded p-1 text-slate-500 transition-colors hover:text-slate-900 cursor-pointer"
+            className="-mr-1 shrink-0 rounded p-1 text-slate-500 transition-colors hover:text-slate-900 cursor-pointer"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        <div aria-live="polite" aria-atomic="true">
-          <h3 className="mb-1 font-heading text-base font-bold leading-snug text-slate-900">
-            {currentStep.title}
-          </h3>
-          <p className="mb-3 text-sm leading-relaxed text-slate-600">
-            {currentStep.target === 'phone' && isNewBusiness
-              ? 'A primary contact number is required to register your business.'
-              : currentStep.description}
-          </p>
-        </div>
+        <p className="mb-3 text-sm leading-relaxed text-slate-600">
+          {currentStep.target === 'phone' && isNewBusiness
+            ? 'A primary contact number is required to register your business.'
+            : currentStep.description}
+        </p>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-2.5">
-          <button
-            type="button"
-            onClick={closeTour}
-            className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded transition-colors cursor-pointer"
-          >
-            Skip
-          </button>
-          <button
-            type="button"
-            disabled={stepIndex <= 1}
-            onClick={() => setStepIndex((prev) => Math.max(1, prev - 1))}
-            className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>Back</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (stepIndex < TOUR_STEPS.length) {
-                setStepIndex((prev) => Math.min(TOUR_STEPS.length, prev + 1))
-              } else {
-                closeTour()
-              }
-            }}
-            className="btn-shine-emerald rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1"
-          >
-            <span>{stepIndex === TOUR_STEPS.length ? 'Finish' : 'Next Step'}</span>
-            <ArrowRight className="size-3.5" />
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5">
+          <span className="shrink-0 text-xs font-semibold tabular-nums text-emerald-800">
+            Step {stepIndex} of {TOUR_STEPS.length}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={closeTour}
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded transition-colors cursor-pointer"
+            >
+              Skip
+            </button>
+            <button
+              type="button"
+              disabled={stepIndex <= 1}
+              onClick={() => setStepIndex((prev) => Math.max(1, prev - 1))}
+              className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Back</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (stepIndex < TOUR_STEPS.length) {
+                  setStepIndex((prev) => Math.min(TOUR_STEPS.length, prev + 1))
+                } else {
+                  closeTour()
+                }
+              }}
+              className="btn-shine-emerald rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1"
+            >
+              <span>{stepIndex === TOUR_STEPS.length ? 'Finish' : 'Next Step'}</span>
+              <ArrowRight className="size-3.5" />
+            </button>
+          </div>
         </div>
       </div>
     </div>

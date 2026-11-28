@@ -111,6 +111,11 @@ test.describe('01 - Full Core Journey (Serial Desktop)', () => {
         }
         await tour.getByRole('button', { name: 'Finish' }).click();
         await expect(tour).toBeHidden();
+        await page.getByRole('button', { name: 'Guided Setup Tour', exact: true }).click();
+        await page.getByRole('button', { name: /^Start Guided Tour \(/ }).click();
+        await expect(tour.getByRole('heading')).toHaveText('Legal Name');
+        await expect(tour.getByText('Step 1 of 11', { exact: true })).toBeVisible();
+        await tour.getByRole('button', { name: 'Close Tour' }).click();
       });
       await settingsPage.fillProfile({
         legalName: identity.businessName,
