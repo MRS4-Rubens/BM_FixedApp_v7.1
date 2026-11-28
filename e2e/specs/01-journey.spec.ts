@@ -75,7 +75,43 @@ test.describe('01 - Full Core Journey (Serial Desktop)', () => {
 
     // ── Step 2: Business Profile Setup ───────────────────────────────────────
     await test.step('Step 2: Business profile configuration', async () => {
-      await settingsPage.goto();
+      await gotoApp(page, '/settings');
+      await test.step('Guided Tour cards point to their profile fields', async () => {
+        await page.getByRole('button', { name: /^Start Guided Tour \(/ }).click();
+        const tour = page.getByRole('region', { name: 'Guided Tour' });
+        const spotlight = page.locator('[data-tour-spotlight]');
+        const steps = [
+          ['Legal Name', '[name="legal_name"]'],
+          ['GSTIN', '[name="gstin"]'],
+          ['GST Registration Type', '[name="registration_type"]'],
+          ['Business E-mail', '[name="email"]'],
+          ['Primary Phone', '[name="phone"]'],
+          ['Address Line 1', '[name="address_line1"]'],
+          ['City', '[name="city"]'],
+          ['State', '[name="state_code"]'],
+          ['Pincode', '[name="pincode"]'],
+          ['Bank Details', '[name="bank_ifsc"]'],
+          ['Save Profile', 'button[data-tour-target="save_profile"]'],
+        ];
+
+        for (const [index, [title, selector]] of steps.entries()) {
+          await expect(tour.getByRole('heading')).toHaveText(title);
+          const target = page.locator(selector).locator('xpath=ancestor-or-self::*[@data-tour-target][1]');
+          await expect.poll(async () => {
+            const field = await target.boundingBox({ timeout: 500 }).catch(() => null);
+            const spot = await spotlight.boundingBox({ timeout: 500 }).catch(() => null);
+            return Boolean(field && spot &&
+              Math.abs(field.x - spot.x - 8) < 2 &&
+              Math.abs(field.y - spot.y - 8) < 2 &&
+              Math.abs(spot.width - field.width - 16) < 2 &&
+              Math.abs(spot.height - field.height - 16) < 2);
+          }, { message: `Spotlight should frame ${title}` }).toBe(true);
+
+          if (index < steps.length - 1) await tour.getByRole('button', { name: 'Next Step' }).click();
+        }
+        await tour.getByRole('button', { name: 'Finish' }).click();
+        await expect(tour).toBeHidden();
+      });
       await settingsPage.fillProfile({
         legalName: identity.businessName,
         gstin: businessGstin,

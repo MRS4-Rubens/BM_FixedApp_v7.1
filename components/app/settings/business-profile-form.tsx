@@ -329,6 +329,7 @@ export function BusinessProfileForm({
       {!readOnly && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
+          isNewBusiness={isNewBusiness}
           onClose={() => setIsTourOpen(false)}
           showCelebration={showCelebration}
           onCelebrationDismiss={() => setShowCelebration(false)}

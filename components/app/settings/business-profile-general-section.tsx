@@ -66,7 +66,7 @@ export function GeneralDetailsSection({
 
       <div className="space-y-4">
         <div className="grid gap-2.5 sm:gap-4 sm:grid-cols-2">
-          <div data-tour-step="1" className="relative scroll-mt-28">
+          <div data-tour-target="legal_name" className="relative scroll-mt-28">
             <label htmlFor={`${id}-legal-name`} className={labelClass}>
               <Building2 className="size-3.5 text-emerald-800 shrink-0" />
               <span>Legal Name (as per GST / PAN) <span className="text-destructive">*</span></span>
@@ -97,7 +97,7 @@ export function GeneralDetailsSection({
             {errors.legal_name && <p className={errorClass}>{errors.legal_name.message}</p>}
           </div>
 
-          <div data-tour-step="2" className="relative scroll-mt-28">
+          <div>
             <label htmlFor={`${id}-trade-name`} className={labelClass}>
               <Store className="size-3.5 text-emerald-800 shrink-0" />
               <span>Trade Name (Brand Name, Optional)</span>
@@ -114,7 +114,7 @@ export function GeneralDetailsSection({
         </div>
 
         <div className="grid gap-2.5 sm:gap-4 sm:grid-cols-3">
-          <div data-tour-step="3" className="relative scroll-mt-28">
+          <div data-tour-target="gstin" className="relative scroll-mt-28">
             <label htmlFor={`${id}-gstin`} className={labelClass}>
               <FileSpreadsheet className="size-3.5 text-emerald-800 shrink-0" />
               <span>GSTIN <span className="text-destructive">*</span></span>
@@ -170,7 +170,7 @@ export function GeneralDetailsSection({
         </div>
 
         <div className="grid gap-2.5 sm:gap-4 sm:grid-cols-2">
-          <div data-tour-step="4" className="relative scroll-mt-28">
+          <div data-tour-target="registration_type" className="relative scroll-mt-28">
             <label htmlFor={`${id}-registration-type`} className={labelClass}>
               <ShieldCheck className="size-3.5 text-emerald-800 shrink-0" />
               <span>GST Registration Type <span className="text-destructive">*</span></span>
@@ -205,7 +205,7 @@ export function GeneralDetailsSection({
         </div>
 
         <div className="grid gap-2.5 sm:gap-4 sm:grid-cols-3">
-          <div>
+          <div data-tour-target="email" className="relative scroll-mt-28">
             <label htmlFor={`${id}-email`} className={labelClass}>
               <Mail className="size-3.5 text-emerald-800 shrink-0" />
               <span>Business E-mail</span>
@@ -220,7 +220,7 @@ export function GeneralDetailsSection({
             {errors.email && <p className={errorClass}>{errors.email.message}</p>}
           </div>
 
-          <div data-tour-step="5" className="relative scroll-mt-28">
+          <div data-tour-target="phone" className="relative scroll-mt-28">
             <label htmlFor={`${id}-phone`} className={labelClass}>
               <Phone className="size-3.5 text-emerald-800 shrink-0" />
               <span>Primary Phone {primaryPhoneRequired && <span className="text-destructive">*</span>}</span>

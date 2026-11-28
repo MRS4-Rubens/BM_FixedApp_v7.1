@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import type { BusinessProfileInput } from '@/lib/validations/business'
 import { useRouter } from 'next/navigation'
 import { 
   Sparkles, 
@@ -14,108 +15,87 @@ import {
   PartyPopper
 } from 'lucide-react'
 
-export interface TourStep {
-  id: number
-  selector: string
-  badge: string
+type TourTarget = keyof BusinessProfileInput | 'bank_details' | 'save_profile'
+
+interface TourStep {
+  target: TourTarget
   title: string
   description: string
-  placement?: 'top' | 'bottom' | 'auto'
+  placement: 'top' | 'bottom'
 }
 
-const TOUR_STEPS: TourStep[] = [
+const TOUR_STEPS: readonly TourStep[] = [
   {
-    id: 1,
-    selector: '[data-tour-step="1"]',
-    badge: 'STEP 1 OF 11 • GENERAL DETAILS',
-    title: 'Enter Legal Business Name *',
-    description: 'This is the official registered legal name of your business as recognized by tax authorities. It will appear at the top of all tax invoices, credit notes, and customer receipts.',
+    target: 'legal_name',
+    title: 'Legal Name',
+    description: 'Enter your registered business name as it appears on your GST or PAN records. This name appears on your invoices.',
     placement: 'bottom',
   },
   {
-    id: 2,
-    selector: '[data-tour-step="2"]',
-    badge: 'STEP 2 OF 11 • GST IDENTIFICATION',
-    title: '15-Digit GSTIN Number *',
-    description: 'Enter your 15-digit GSTIN (e.g. 37AJKPP7555Q2Z2). Pro-tip: Entering your GSTIN automatically extracts your 10-digit PAN and pre-selects your registered State code!',
+    target: 'gstin',
+    title: 'GSTIN',
+    description: 'Enter your 15-character GSTIN. Your PAN and registered state fill in automatically.',
     placement: 'bottom',
   },
   {
-    id: 3,
-    selector: '[data-tour-step="3"]',
-    badge: 'STEP 3 OF 11 • REGISTRATION TYPE',
-    title: 'GST Registration Type *',
-    description: 'Select whether your business operates under Regular or Composition GST scheme. This determines default tax rate computation rules across your invoices.',
+    target: 'registration_type',
+    title: 'GST Registration Type',
+    description: 'Choose Regular or Composition Scheme to match your GST registration.',
     placement: 'bottom',
   },
   {
-    id: 4,
-    selector: '[data-tour-step="4"]',
-    badge: 'STEP 4 OF 11 • CONTACT INFO',
-    title: 'Billing Email Address (Optional)',
-    description: 'Your primary billing email. Copies of generated invoices and customer correspondence will display this contact address.',
+    target: 'email',
+    title: 'Business E-mail',
+    description: 'Add a contact email for your business, if you have one.',
     placement: 'top',
   },
   {
-    id: 5,
-    selector: '[data-tour-step="5"]',
-    badge: 'STEP 5 OF 11 • CONTACT INFO',
-    title: 'Business Phone Number (Optional)',
-    description: 'Primary business phone number displayed on invoice headers for customer queries and payment follow-ups.',
+    target: 'phone',
+    title: 'Primary Phone',
+    description: 'Enter the main number customers can use to reach your business.',
     placement: 'top',
   },
   {
-    id: 6,
-    selector: '[data-tour-step="6"]',
-    badge: 'STEP 6 OF 11 • REGISTERED ADDRESS',
-    title: 'Principal Address Line 1 *',
-    description: 'Your primary registered office, warehouse, or shop location as registered under GST. Required for all legal B2B invoices.',
+    target: 'address_line1',
+    title: 'Address Line 1',
+    description: 'Enter the street address of your principal place of business.',
     placement: 'bottom',
   },
   {
-    id: 7,
-    selector: '[data-tour-step="7"]',
-    badge: 'STEP 7 OF 11 • REGISTERED ADDRESS',
-    title: 'Registered City *',
-    description: 'City, town, or municipality where your principal place of business operates.',
+    target: 'city',
+    title: 'City',
+    description: 'Enter the city or town in your registered business address.',
     placement: 'bottom',
   },
   {
-    id: 8,
-    selector: '[data-tour-step="8"]',
-    badge: 'STEP 8 OF 11 • REGISTERED ADDRESS',
-    title: 'Registered State *',
-    description: 'Pre-filled automatically from your GSTIN state code. Crucial for calculating CGST + SGST (intra-state) vs. IGST (inter-state).',
+    target: 'state_code',
+    title: 'State',
+    description: 'Check that the state filled from your GSTIN matches your registration.',
     placement: 'bottom',
   },
   {
-    id: 9,
-    selector: '[data-tour-step="9"]',
-    badge: 'STEP 9 OF 11 • REGISTERED ADDRESS',
-    title: 'Postal Pincode *',
-    description: '6-digit postal PIN code of your registered place of business.',
+    target: 'pincode',
+    title: 'Pincode',
+    description: 'Enter the six-digit PIN code for your registered business address.',
     placement: 'bottom',
   },
   {
-    id: 10,
-    selector: '[data-tour-step="10"]',
-    badge: 'STEP 10 OF 11 • BANK DETAILS (OPTIONAL BLOCK)',
-    title: 'Bank Details (Optional Section)',
-    description: 'This entire section is spotlighted together as one optional block! Add your Bank Name, Account Number, and IFSC code for invoice footers so clients know where to pay. You can also skip this and add it later anytime in Settings.',
+    target: 'bank_details',
+    title: 'Bank Details',
+    description: 'Add bank details if you want customers to see where to pay on invoices. You can add them later.',
     placement: 'top',
   },
   {
-    id: 11,
-    selector: '[data-tour-step="11"]',
-    badge: 'STEP 11 OF 11 • SAVE & ACTIVATE',
-    title: 'Save Profile & Unlock Dashboard *',
-    description: "You're all done! Click 'Save Profile' to permanently register your business in the database and unlock all invoicing, inventory, and reporting modules.",
+    target: 'save_profile',
+    title: 'Save Profile',
+    description: 'Review your details, then select Save Profile in the Settings panel.',
     placement: 'top',
   },
 ]
 
 interface ProfileSpotlightTourProps {
   isOpen: boolean
+  isNewBusiness: boolean
   onClose: () => void
   showCelebration?: boolean
   onCelebrationDismiss?: () => void
@@ -123,184 +103,87 @@ interface ProfileSpotlightTourProps {
 
 export function ProfileSpotlightTour({
   isOpen,
+  isNewBusiness,
   onClose,
   showCelebration = false,
   onCelebrationDismiss,
 }: ProfileSpotlightTourProps) {
   const router = useRouter()
-  // Step 0 = Welcome Modal, 1..11 = Steps
-  const [stepIndex, setStepIndex] = useState<number>(0)
+  // Step 0 is the welcome screen.
+  const [stepIndex, setStepIndex] = useState(0)
+  const currentStep = TOUR_STEPS[stepIndex - 1]
+  const target = currentStep?.target
   const [targetRect, setTargetRect] = useState<{
+    target: TourTarget
     top: number
     left: number
     width: number
     height: number
   } | null>(null)
-
-  // Hardware-accelerated gliding state flag for step transitions
-  const [isStepGliding, setIsStepGliding] = useState<boolean>(false)
-
-  // Tooltip dynamic measurement with compact default footprint
-  const [tooltipSize, setTooltipSize] = useState<{ width: number; height: number }>({
-    width: 430,
-    height: 170,
-  })
-
+  const [tooltipSize, setTooltipSize] = useState({ width: 430, height: 170 })
+  const [redirectCount, setRedirectCount] = useState(2)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement | null>(null)
-  const rafIdRef = useRef<number | null>(null)
-  const glidingTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const clampTimerRef = useRef<NodeJS.Timeout | null>(null)
-  const [redirectCount, setRedirectCount] = useState<number>(2)
 
-  // 1. High-Frequency 60fps Centering and Smooth-Gliding Transition on Step Change
+  const closeTour = useCallback(() => {
+    setStepIndex(0)
+    setTargetRect(null)
+    onClose()
+  }, [onClose])
+
   useEffect(() => {
-    if (!isOpen || stepIndex === 0 || showCelebration) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTargetRect(null)
-      setIsStepGliding(false)
-      return
-    }
+    if (!isOpen || !target || showCelebration) return
 
-    const currentTourStep = TOUR_STEPS.find((s) => s.id === stepIndex)
-    if (!currentTourStep) return
+    const element = document.querySelector<HTMLElement>(`[data-tour-target="${target}"]`)
+    if (!element) return
 
-    const targetElement = document.querySelector(currentTourStep.selector) as HTMLElement | null
-    if (!targetElement) return
-
-    // Activate gliding transition for SVG mask, glowing ring, and tooltip
-    setIsStepGliding(true)
-    if (glidingTimerRef.current) clearTimeout(glidingTimerRef.current)
-    glidingTimerRef.current = setTimeout(() => {
-      setIsStepGliding(false)
-    }, 450)
-
-    // Smoothly center the element in view
-    targetElement.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
-      inline: 'nearest',
-    })
-
-    // High-frequency requestAnimationFrame 60fps tracking loop for 800ms
-    if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current)
-    const startTime = performance.now()
-    const loopDuration = 800
-
-    const updateRectFromSelector = (selector: string) => {
-      const el = document.querySelector(selector) as HTMLElement | null
-      if (!el) return
-      const next = el.getBoundingClientRect()
-      setTargetRect((prev) => {
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? 'instant'
+      : 'smooth'
+    const scrollOptions: ScrollIntoViewOptions = { behavior, block: 'center', inline: 'nearest' }
+    const measure = () => {
+      const { top, left, width, height } = element.getBoundingClientRect()
+      setTargetRect((previous) => {
         if (
-          prev &&
-          Math.abs(prev.top - next.top) < 0.5 &&
-          Math.abs(prev.left - next.left) < 0.5 &&
-          Math.abs(prev.width - next.width) < 0.5 &&
-          Math.abs(prev.height - next.height) < 0.5
+          previous?.target === target &&
+          Math.abs(previous.top - top) < 0.5 &&
+          Math.abs(previous.left - left) < 0.5 &&
+          Math.abs(previous.width - width) < 0.5 &&
+          Math.abs(previous.height - height) < 0.5
         ) {
-          return prev
+          return previous
         }
-        return {
-          top: next.top,
-          left: next.left,
-          width: next.width,
-          height: next.height,
-        }
+        return { target, top, left, width, height }
       })
     }
 
-    const trackCenteringLoop = (now: number) => {
-      const elapsed = now - startTime
-      updateRectFromSelector(currentTourStep.selector)
-
-      if (elapsed < loopDuration) {
-        rafIdRef.current = requestAnimationFrame(trackCenteringLoop)
-      }
-    }
-
-    rafIdRef.current = requestAnimationFrame(trackCenteringLoop)
-
-    return () => {
-      if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current)
-      if (glidingTimerRef.current) clearTimeout(glidingTimerRef.current)
-    }
-  }, [isOpen, stepIndex, showCelebration])
-
-  // 2. Global Capture-Phase Scroll, Resize Synchronization & Gentle Focus Clamping
-  useEffect(() => {
-    if (!isOpen || stepIndex === 0 || showCelebration) return
-
-    const currentTourStep = TOUR_STEPS.find((s) => s.id === stepIndex)
-    if (!currentTourStep) return
-
-    const targetElement = document.querySelector(currentTourStep.selector) as HTMLElement | null
-    if (!targetElement) return
-
-    const handleScrollOrResize = () => {
-      const el = document.querySelector(currentTourStep.selector) as HTMLElement | null
-      if (!el) return
-
-      const next = el.getBoundingClientRect()
-      setTargetRect((prev) => {
-        if (
-          prev &&
-          Math.abs(prev.top - next.top) < 0.5 &&
-          Math.abs(prev.left - next.left) < 0.5 &&
-          Math.abs(prev.width - next.width) < 0.5 &&
-          Math.abs(prev.height - next.height) < 0.5
-        ) {
-          return prev
-        }
-        return {
-          top: next.top,
-          left: next.left,
-          width: next.width,
-          height: next.height,
-        }
-      })
-
-      // Gentle Focus Clamping:
-      // If user scrolls so much that the target gets pushed outside viewport bounds,
-      // gently guide scroll position back so the user never gets lost.
-      if (clampTimerRef.current) clearTimeout(clampTimerRef.current)
-      clampTimerRef.current = setTimeout(() => {
-        const activeEl = document.querySelector(currentTourStep.selector) as HTMLElement | null
-        if (activeEl) {
-          const r = activeEl.getBoundingClientRect()
-          if (r.bottom < 50 || r.top > window.innerHeight - 50) {
-            activeEl.scrollIntoView({
-              behavior: 'smooth',
-              block: 'center',
-              inline: 'nearest',
-            })
-          }
-        }
+    let clampTimer: ReturnType<typeof setTimeout> | undefined
+    const handleScroll = () => {
+      measure()
+      clearTimeout(clampTimer)
+      clampTimer = setTimeout(() => {
+        const { top, bottom } = element.getBoundingClientRect()
+        if (bottom < 50 || top > window.innerHeight - 50) element.scrollIntoView(scrollOptions)
       }, 350)
     }
 
-    // Capture phase listener to synchronize with any scrollable container (<main>, nested divs, or window)
-    document.addEventListener('scroll', handleScrollOrResize, { capture: true, passive: true })
-    window.addEventListener('resize', handleScrollOrResize)
-
-    // ResizeObserver on target element in case validation errors appear or layout shifts
-    let ro: ResizeObserver | null = null
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => {
-        handleScrollOrResize()
-      })
-      ro.observe(targetElement)
-    }
+    element.scrollIntoView(scrollOptions)
+    const frame = requestAnimationFrame(measure)
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true })
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
 
     return () => {
-      document.removeEventListener('scroll', handleScrollOrResize, true)
-      window.removeEventListener('resize', handleScrollOrResize)
-      if (ro) ro.disconnect()
-      if (clampTimerRef.current) clearTimeout(clampTimerRef.current)
+      cancelAnimationFrame(frame)
+      clearTimeout(clampTimer)
+      document.removeEventListener('scroll', handleScroll, true)
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
     }
-  }, [isOpen, stepIndex, showCelebration])
+  }, [isOpen, target, showCelebration])
 
-  // 3. Dynamically measure tooltip dimensions via ref & ResizeObserver
+  // Measure the card again when its content or wrapping changes.
   useEffect(() => {
     if (!tooltipRef.current) return
 
@@ -326,23 +209,32 @@ export function ProfileSpotlightTour({
     }
   }, [stepIndex, isOpen])
 
-  // 4. Keyboard navigation (Escape to skip, ArrowRight/Left)
+  // Keep arrow keys available to the form controls.
   useEffect(() => {
     if (!isOpen && !showCelebration) return
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose()
-      } else if (e.key === 'ArrowRight' && stepIndex >= 1 && stepIndex < TOUR_STEPS.length) {
-        setStepIndex((prev) => prev + 1)
+        closeTour()
+        return
+      }
+      if (
+        showCelebration || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+        (e.target instanceof HTMLElement && e.target.closest('input, select, textarea, [contenteditable]'))
+      ) return
+
+      if (e.key === 'ArrowRight' && stepIndex >= 1 && stepIndex < TOUR_STEPS.length) {
+        e.preventDefault()
+        setStepIndex((prev) => Math.min(TOUR_STEPS.length, prev + 1))
       } else if (e.key === 'ArrowLeft' && stepIndex > 1) {
-        setStepIndex((prev) => prev - 1)
+        e.preventDefault()
+        setStepIndex((prev) => Math.max(1, prev - 1))
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, showCelebration, stepIndex, onClose])
+  }, [isOpen, showCelebration, stepIndex, closeTour])
 
   // Confetti Particle System for Celebration Modal
   useEffect(() => {
@@ -556,7 +448,7 @@ export function ProfileSpotlightTour({
               <div>
                 <p className="text-xs sm:text-sm font-bold text-slate-900">Flexible &amp; Self-Paced</p>
                 <p className="text-[11.5px] sm:text-xs text-slate-500 font-medium mt-0.5 leading-normal">
-                  Follow the 11 guided steps, or skip anytime to fill the form directly.
+                  Follow the {TOUR_STEPS.length} guided steps, or skip anytime to fill the form directly.
                 </p>
               </div>
             </div>
@@ -565,7 +457,7 @@ export function ProfileSpotlightTour({
           <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={onClose}
+              onClick={closeTour}
               className="w-full sm:w-auto rounded-lg border border-slate-300 bg-slate-100 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
             >
               I&apos;ll do it myself (Skip)
@@ -575,7 +467,7 @@ export function ProfileSpotlightTour({
               onClick={() => setStepIndex(1)}
               className="btn-shine-emerald w-full sm:w-auto rounded-lg bg-emerald-800 hover:bg-emerald-900 px-4 py-1.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:shadow transition-all cursor-pointer flex items-center justify-center gap-1.5"
             >
-              <span>Start Guided Tour (11 Steps)</span>
+              <span>Start Guided Tour ({TOUR_STEPS.length} Steps)</span>
               <ArrowRight className="size-3.5" />
             </button>
           </div>
@@ -584,13 +476,10 @@ export function ProfileSpotlightTour({
     )
   }
 
-  // Active step (1..11)
-  const currentStep = TOUR_STEPS.find((s) => s.id === stepIndex)
   if (!currentStep) return null
 
-  // 5. Calculate Tooltip Position & Smart Auto-Flip
   const padding = 8
-  const cutout = targetRect
+  const cutout = targetRect?.target === currentStep.target
     ? {
         x: targetRect.left - padding,
         y: targetRect.top - padding,
@@ -605,42 +494,23 @@ export function ProfileSpotlightTour({
   const tooltipWidth = Math.min(tooltipSize.width || 430, vpWidth - 32)
   const tooltipHeight = tooltipSize.height || 170
 
-  // Smart Auto-Flip based on available vertical space in viewport
-  let placement: 'top' | 'bottom' = 'bottom'
+  let placement = currentStep.placement
   if (cutout) {
     const spaceAbove = cutout.y
     const spaceBelow = vpHeight - (cutout.y + cutout.h)
     const requiredSpace = tooltipHeight + 24
-
-    if (currentStep.placement === 'top') {
-      if (spaceAbove >= requiredSpace) {
-        placement = 'top'
-      } else if (spaceBelow >= requiredSpace) {
-        placement = 'bottom'
-      } else {
-        placement = spaceAbove >= spaceBelow ? 'top' : 'bottom'
-      }
-    } else if (currentStep.placement === 'bottom') {
-      if (spaceBelow >= requiredSpace) {
-        placement = 'bottom'
-      } else if (spaceAbove >= requiredSpace) {
-        placement = 'top'
-      } else {
-        placement = spaceBelow >= spaceAbove ? 'bottom' : 'top'
-      }
-    } else {
-      placement = spaceBelow >= requiredSpace ? 'bottom' : 'top'
+    const preferredSpace = placement === 'top' ? spaceAbove : spaceBelow
+    if (preferredSpace < requiredSpace) {
+      placement = spaceAbove > spaceBelow ? 'top' : 'bottom'
     }
   }
 
   // Horizontal coordinates centered on the cutout
   const cutoutCenterX = cutout ? cutout.x + cutout.w / 2 : vpWidth / 2
-  let tooltipLeft = cutoutCenterX - tooltipWidth / 2
-  // Clamped with 20px padding from viewport edges
-  tooltipLeft = Math.max(20, Math.min(vpWidth - tooltipWidth - 20, tooltipLeft))
+  const tooltipLeft = Math.max(16, Math.min(vpWidth - tooltipWidth - 16, cutoutCenterX - tooltipWidth / 2))
 
   // Vertical coordinates (floating with clean 12px gap)
-  let tooltipTop = 100
+  let tooltipTop = (vpHeight - tooltipHeight) / 2
   if (cutout) {
     if (placement === 'bottom') {
       tooltipTop = cutout.y + cutout.h + 12
@@ -652,28 +522,13 @@ export function ProfileSpotlightTour({
 
   return (
     <div className="fixed inset-0 z-[9998] overflow-hidden pointer-events-none">
-      {/* Hardware-Accelerated Smooth Gliding SVG Cutout Mask */}
       <svg className="fixed inset-0 size-full pointer-events-none">
         <defs>
           <mask id="spotlight-tour-mask">
             {/* White covers entire viewport */}
             <rect x="0" y="0" width="100%" height="100%" fill="white" />
-            {/* Black punches the transparent hole with smooth cubic-bezier gliding */}
             {cutout && (
-              <rect
-                x={cutout.x}
-                y={cutout.y}
-                width={cutout.w}
-                height={cutout.h}
-                rx={12}
-                ry={12}
-                fill="black"
-                style={{
-                  transition: isStepGliding
-                    ? 'all 400ms cubic-bezier(0.25, 1, 0.5, 1)'
-                    : 'none',
-                }}
-              />
+              <rect x={cutout.x} y={cutout.y} width={cutout.w} height={cutout.h} rx={12} ry={12} fill="black" />
             )}
           </mask>
         </defs>
@@ -688,103 +543,83 @@ export function ProfileSpotlightTour({
         />
       </svg>
 
-      {/* Crisp Glowing Ring around active target with smooth gliding (unified rx=12 and soft ambient glow) */}
       {cutout && (
         <div
-          className="fixed rounded-xl border-2 border-emerald-500 shadow-[0_0_16px_rgba(16,185,129,0.35)] pointer-events-none"
-          style={{
-            top: cutout.y,
-            left: cutout.x,
-            width: cutout.w,
-            height: cutout.h,
-            transition: isStepGliding
-              ? 'all 400ms cubic-bezier(0.25, 1, 0.5, 1)'
-              : 'none',
-          }}
+          data-tour-spotlight
+          aria-hidden="true"
+          className="fixed rounded-xl border-2 border-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.25)] pointer-events-none"
+          style={{ top: cutout.y, left: cutout.x, width: cutout.w, height: cutout.h }}
         />
       )}
 
-      {/* Floating Dynamic Tooltip Guidance Card with Smart Auto-Flip */}
       <div
         ref={tooltipRef}
-        className="fixed z-50 pointer-events-auto rounded-2xl border border-slate-200/90 bg-white px-4.5 pt-3.5 pb-3.5 text-slate-900 shadow-2xl animate-in fade-in overflow-hidden"
+        role="region"
+        aria-label="Guided Tour"
+        className="fixed z-50 pointer-events-auto max-h-[calc(100dvh-32px)] overflow-auto rounded-2xl border border-slate-200 bg-white px-4.5 py-3.5 text-slate-900 shadow-2xl"
         style={{
           top: tooltipTop,
           left: tooltipLeft,
           width: 430,
           maxWidth: 'calc(100vw - 32px)',
-          transition: isStepGliding
-            ? 'top 400ms cubic-bezier(0.25, 1, 0.5, 1), left 400ms cubic-bezier(0.25, 1, 0.5, 1)'
-            : 'none',
         }}
       >
-        {/* Top Emerald Accent Bar - Full Width Corner to Corner */}
-        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
-        
-        {/* Step Badge Row (Number 2: mb-1.5) */}
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-black tracking-wider uppercase text-emerald-800">
-            {currentStep.badge}
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold tabular-nums text-emerald-800">
+            Step {stepIndex} of {TOUR_STEPS.length}
           </span>
           <button
             type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 transition-colors p-1 -mr-1 rounded cursor-pointer"
-            title="Close Tour"
+            onClick={closeTour}
+            aria-label="Close Tour"
+            className="-mr-1 rounded p-1 text-slate-500 transition-colors hover:text-slate-900 cursor-pointer"
           >
-            <X className="size-4 text-red-500 dark:text-red-400" />
+            <X className="size-4" />
           </button>
         </div>
 
-        {/* Title (Number 3: mb-1) */}
-        <h3 className="text-base font-black font-heading text-slate-900 mb-1 leading-snug">
-          {currentStep.title}
-        </h3>
+        <div aria-live="polite" aria-atomic="true">
+          <h3 className="mb-1 font-heading text-base font-bold leading-snug text-slate-900">
+            {currentStep.title}
+          </h3>
+          <p className="mb-3 text-sm leading-relaxed text-slate-600">
+            {currentStep.target === 'phone' && isNewBusiness
+              ? 'A primary contact number is required to register your business.'
+              : currentStep.description}
+          </p>
+        </div>
 
-        {/* Description (Number 4: mb-2.5) */}
-        <p className="text-xs sm:text-sm font-medium text-slate-600 mb-2.5 leading-relaxed">
-          {currentStep.description}
-        </p>
-
-        {/* Footer (Number 5: pt-2.5) */}
-        <div className="flex items-center justify-between pt-2.5 border-t border-[oklch(0.82_0.015_255)]">
-          <span className="text-xs font-semibold text-slate-500">
-            Step {currentStep.id} of {TOUR_STEPS.length}
-          </span>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-xs font-semibold text-slate-400 hover:text-slate-600 px-2 py-1 rounded transition-colors cursor-pointer"
-            >
-              Skip
-            </button>
-            <button
-              type="button"
-              disabled={stepIndex <= 1}
-              onClick={() => setStepIndex((prev) => Math.max(1, prev - 1))}
-              className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
-            >
-              <ArrowLeft className="size-3.5" />
-              <span>Back</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (stepIndex < TOUR_STEPS.length) {
-                  setStepIndex((prev) => prev + 1)
-                } else {
-                  // Step 11: Prompt user to save or dismiss
-                  onClose()
-                }
-              }}
-              className="btn-shine-emerald rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1"
-            >
-              <span>{stepIndex === TOUR_STEPS.length ? 'Got it (Save Now)' : 'Next Step'}</span>
-              <ArrowRight className="size-3.5" />
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-2.5">
+          <button
+            type="button"
+            onClick={closeTour}
+            className="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2 py-1 rounded transition-colors cursor-pointer"
+          >
+            Skip
+          </button>
+          <button
+            type="button"
+            disabled={stepIndex <= 1}
+            onClick={() => setStepIndex((prev) => Math.max(1, prev - 1))}
+            className="rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>Back</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (stepIndex < TOUR_STEPS.length) {
+                setStepIndex((prev) => Math.min(TOUR_STEPS.length, prev + 1))
+              } else {
+                closeTour()
+              }
+            }}
+            className="btn-shine-emerald rounded-lg bg-emerald-800 hover:bg-emerald-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:shadow transition-all cursor-pointer flex items-center gap-1"
+          >
+            <span>{stepIndex === TOUR_STEPS.length ? 'Finish' : 'Next Step'}</span>
+            <ArrowRight className="size-3.5" />
+          </button>
         </div>
       </div>
     </div>
