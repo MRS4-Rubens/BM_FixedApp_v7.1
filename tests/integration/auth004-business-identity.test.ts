@@ -545,7 +545,19 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
     const storedContact = await pg.query('SELECT phone, address_line1 FROM businesses WHERE id = $1', [businessEId]);
     expect(storedContact.rows[0]).toEqual({ phone: '9876543210', address_line1: '200 Echo Road' });
 
-    expect(await saveBusinessProfile({ ...contactUpdate, phone: '+91 91234-56789' })).toMatchObject({ success: true });
+    const previousPhone = '9876543210';
+    const newPhone = '+91 91234-56789';
+    expect(await saveBusinessProfile({
+      ...contactUpdate, phone: newPhone, expected_phone: previousPhone,
+    })).toMatchObject({ success: true });
+    expect(await saveBusinessProfile({
+      ...contactUpdate, phone: previousPhone, expected_phone: previousPhone,
+    })).toMatchObject({ success: false, error: { code: 'STALE_PHONE', fieldErrors: { phone: [expect.any(String)] } } });
+    const afterStaleSave = await pg.query<{ phone: string }>('SELECT phone FROM businesses WHERE id = $1', [businessEId]);
+    expect(afterStaleSave.rows[0]?.phone).toBe(newPhone);
+    expect(await saveBusinessProfile({
+      ...contactUpdate, phone: newPhone, expected_phone: previousPhone,
+    })).toMatchObject({ success: true });
 
     // An older blank profile must supply a valid phone on its next save.
     await pg.query('UPDATE businesses SET phone = NULL WHERE id = $1', [businessEId]);

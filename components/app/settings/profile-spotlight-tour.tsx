@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useId } from 'react'
+import { useModalFocus } from '@/lib/hooks/use-modal-focus'
 import type { BusinessProfileInput } from '@/lib/validations/business'
 import { useRouter } from 'next/navigation'
 import { 
@@ -168,6 +169,17 @@ export function ProfileSpotlightTour({
   const [redirectCount, setRedirectCount] = useState(2)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement | null>(null)
+  const welcomeRef = useRef<HTMLDivElement | null>(null)
+  const nextButtonRef = useRef<HTMLButtonElement | null>(null)
+  const welcomeTitleId = useId()
+  const isWelcomeOpen = isOpen && stepIndex === 0 && !showCelebration
+  const isStepReady = isOpen && !!currentStep && cardPosition !== null && !showCelebration
+
+  useModalFocus(welcomeRef, isWelcomeOpen)
+
+  useEffect(() => {
+    if (isStepReady) nextButtonRef.current?.focus({ preventScroll: true })
+  }, [isStepReady])
 
   const closeTour = useCallback(() => {
     setStepIndex(0)
@@ -451,7 +463,7 @@ export function ProfileSpotlightTour({
   if (stepIndex === 0) {
     return (
       <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-        <div data-viewport-dialog className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white px-4.5 pt-4.5 pb-4 sm:px-5.5 sm:pt-5 sm:pb-4.5 shadow-2xl overflow-hidden">
+        <div ref={welcomeRef} data-viewport-dialog role="dialog" aria-modal="true" aria-labelledby={welcomeTitleId} className="relative w-full max-w-lg rounded-2xl border border-slate-200 bg-white px-4.5 pt-4.5 pb-4 sm:px-5.5 sm:pt-5 sm:pb-4.5 shadow-2xl overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
           
           <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
@@ -459,7 +471,7 @@ export function ProfileSpotlightTour({
             <span>2-Minute Guided Setup</span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-black font-heading text-slate-900 mb-1 leading-snug">
+          <h2 id={welcomeTitleId} className="text-xl sm:text-2xl font-black font-heading text-slate-900 mb-1 leading-snug">
             Welcome to Business Setup!
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 font-medium mb-3 leading-relaxed">
@@ -624,6 +636,7 @@ export function ProfileSpotlightTour({
               <span>Back</span>
             </button>
             <button
+              ref={nextButtonRef}
               type="button"
               onClick={() => {
                 if (stepIndex < TOUR_STEPS.length) {

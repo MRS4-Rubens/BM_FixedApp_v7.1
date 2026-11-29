@@ -77,8 +77,15 @@ test.describe('01 - Full Core Journey (Serial Desktop)', () => {
     await test.step('Step 2: Business profile configuration', async () => {
       await gotoApp(page, '/settings');
       await test.step('Guided Tour cards point to their profile fields', async () => {
-        await page.getByRole('button', { name: /^Start Guided Tour \(/ }).click();
+        const welcome = page.getByRole('dialog', { name: 'Welcome to Business Setup!' });
+        const startTour = welcome.getByRole('button', { name: /^Start Guided Tour \(/ });
+        const skipWelcome = welcome.getByRole('button', { name: /I'll do it myself/ });
+        await expect(skipWelcome).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(startTour).toBeFocused();
+        await page.keyboard.press('Enter');
         const tour = page.getByRole('region', { name: 'Guided Tour' });
+        await expect(tour.getByRole('button', { name: 'Next Step' })).toBeFocused();
         const spotlight = page.locator('[data-tour-spotlight]');
         const steps = [
           ['Legal Name', '[name="legal_name"]'],
@@ -111,11 +118,14 @@ test.describe('01 - Full Core Journey (Serial Desktop)', () => {
         }
         await tour.getByRole('button', { name: 'Finish' }).click();
         await expect(tour).toBeHidden();
-        await page.getByRole('button', { name: 'Guided Setup Tour', exact: true }).click();
+        const tourTrigger = page.getByRole('button', { name: 'Guided Setup Tour', exact: true });
+        await expect(tourTrigger).toBeFocused();
+        await tourTrigger.click();
         await page.getByRole('button', { name: /^Start Guided Tour \(/ }).click();
         await expect(tour.getByRole('heading')).toHaveText('Legal Name');
         await expect(tour.getByText('Step 1 of 11', { exact: true })).toBeVisible();
         await tour.getByRole('button', { name: 'Close Tour' }).click();
+        await expect(tourTrigger).toBeFocused();
       });
       await settingsPage.fillProfile({
         legalName: identity.businessName,

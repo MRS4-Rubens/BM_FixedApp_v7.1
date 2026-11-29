@@ -213,6 +213,16 @@ export async function saveBusinessProfileInTransaction(
   }
 
   const businessId = user.business_id;
+  const expectedPhone = params.profile.expected_phone;
+  const currentPhone = current.phone?.trim() || null;
+  if (
+    expectedPhone !== undefined &&
+    (expectedPhone?.trim() || null) !== currentPhone &&
+    profileData.phone !== currentPhone
+  ) {
+    const message = 'Primary phone changed while this form was open. Refresh Settings and reapply your edits.';
+    throw new ActionError(message, { code: 'STALE_PHONE', fieldErrors: { phone: [message] } });
+  }
   const change = diffBusinessIdentity(current, {
     gstin: params.profile.gstin,
     state_code: params.profile.state_code,

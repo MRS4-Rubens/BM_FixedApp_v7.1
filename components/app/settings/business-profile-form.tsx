@@ -56,6 +56,8 @@ export function BusinessProfileForm({
     gstin: business.gstin,
     state_code: business.state_code,
   } : undefined);
+  const expectedPhone = useRef(business?.phone ?? null);
+  const tourTrigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [success, setSuccess] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -148,11 +150,16 @@ export function BusinessProfileForm({
     if (readOnly) return;
     setSuccess(false);
     setGlobalError(null);
-    const result = await saveBusinessProfile({ ...data, expected_identity: expectedIdentity.current });
+    const result = await saveBusinessProfile({
+      ...data,
+      expected_identity: expectedIdentity.current,
+      expected_phone: expectedPhone.current,
+    });
 
     onSaveResult?.(result.success);
     if (result.success) {
       expectedIdentity.current = { legal_name: data.legal_name, gstin: data.gstin, state_code: data.state_code };
+      expectedPhone.current = data.phone;
       setSuccess(true);
       if (isNewBusiness) {
         setShowCelebration(true);
@@ -190,6 +197,7 @@ export function BusinessProfileForm({
         {/* Guided Tour Trigger Button */}
         {!readOnly && (
           <button
+            ref={tourTrigger}
             type="button"
             onClick={() => setIsTourOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer shadow-2xs"
@@ -320,7 +328,10 @@ export function BusinessProfileForm({
       {!readOnly && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
-          onClose={() => setIsTourOpen(false)}
+          onClose={() => {
+            setIsTourOpen(false);
+            requestAnimationFrame(() => tourTrigger.current?.focus({ preventScroll: true }));
+          }}
           showCelebration={showCelebration}
           onCelebrationDismiss={() => setShowCelebration(false)}
         />
