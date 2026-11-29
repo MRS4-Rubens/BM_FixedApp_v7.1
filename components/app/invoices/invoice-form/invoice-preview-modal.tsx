@@ -156,7 +156,7 @@ export function InvoicePreviewModal({
             />
 
             {/* Modal Body */}
-            <div className="min-h-0 min-w-0 flex-1 overflow-auto p-6 bg-zinc-100 dark:bg-zinc-900/60 select-text">
+            <div className="min-h-0 min-w-0 flex-1 overflow-auto p-6 bg-[#D5DBE2] select-text">
               <div
                 className="w-full bg-white shadow-md border border-border transition-all print:p-0 print:border-none print:shadow-none print:rounded-none"
                 style={{
