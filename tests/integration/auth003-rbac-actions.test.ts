@@ -443,6 +443,7 @@ describe('AUTH-003: Role-Based Access Control Integration Tests (PGlite)', () =>
 
     // 1. saveBusinessProfile
     const res1 = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Hacked Business Profile',
       gstin: '29AABCT1332L1ZV',
       registration_type: 'regular',
@@ -601,6 +602,7 @@ describe('AUTH-003: Role-Based Access Control Integration Tests (PGlite)', () =>
 
     // 1. saveBusinessProfile
     const res1 = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Tenant A Traders (Updated)',
       gstin: '29AABCT1332L1ZV',
       registration_type: 'regular',
@@ -698,6 +700,7 @@ describe('AUTH-003: Role-Based Access Control Integration Tests (PGlite)', () =>
 
     // Raw payload tampering attempt
     const tamperedPayload = {
+      phone: '9876543210',
       legal_name: 'Privilege Escalation Attempt',
       gstin: '29AABCT1332L1ZV',
       registration_type: 'regular',

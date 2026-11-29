@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { businessProfileSchema, primaryPhoneError } from '@/lib/validations/business';
+import { businessProfileSchema, primaryPhoneSchema } from '@/lib/validations/business';
 import { invoiceSettingsSchema } from '@/lib/validations/invoice-settings';
 import { INVOICE_TEMPLATE_IDS } from '@/lib/invoices/template-ids';
 
 describe('Primary phone', () => {
   it.each(['9876543210', '+91 98765-43210', '(022) 2345-6789'])('accepts %s', (phone) => {
-    expect(primaryPhoneError(phone, true)).toBeUndefined();
+    expect(primaryPhoneSchema.parse(` ${phone} `)).toBe(phone);
   });
 
-  it('allows legacy blank values and rejects malformed numbers', () => {
-    expect(primaryPhoneError('', false)).toBeUndefined();
-    expect(primaryPhoneError('', true)).toBe('Primary phone is required.');
-    expect(primaryPhoneError('not a number', false)).toContain('valid Indian');
+  it.each([undefined, null, '', '   '])('rejects a missing or blank primary phone (%s)', (phone) => {
+    const result = primaryPhoneSchema.safeParse(phone);
+    expect(result.error?.issues[0]?.message).toBe('Primary phone is required.');
+  });
+
+  it.each(['not a number', '12345', '0000000000', '+44 7911 123456', '9876543210 ext 12'])('rejects %s', (phone) => {
+    expect(primaryPhoneSchema.safeParse(phone).success).toBe(false);
   });
 });
 

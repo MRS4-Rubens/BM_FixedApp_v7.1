@@ -214,7 +214,7 @@ export function SettingsSidePanel<T extends string>({
           <button
             type="submit"
             form={saveFormId}
-            data-tour-step={active === 'Business Profile' ? '11' : undefined}
+            data-tour-target={active === 'Business Profile' ? 'save_profile' : undefined}
             disabled={saveState === 'saving'}
             className="btn-shine-emerald w-full rounded-lg bg-emerald-800 px-4 py-2 h-9 text-sm font-bold text-white transition-all hover:bg-emerald-900 disabled:opacity-50 shadow-xs hover:shadow-sm cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
           >

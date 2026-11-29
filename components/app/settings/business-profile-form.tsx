@@ -13,7 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import type { businesses } from '@/lib/db/schema';
-import { businessProfileSchema, primaryPhoneError, type BusinessProfileInput } from '@/lib/validations/business';
+import { businessProfileSchema, type BusinessProfileInput } from '@/lib/validations/business';
 import { saveBusinessProfile } from '@/lib/actions/business/save-business-profile';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';
 import { ProfileSpotlightTour } from './profile-spotlight-tour';
@@ -56,6 +56,8 @@ export function BusinessProfileForm({
     gstin: business.gstin,
     state_code: business.state_code,
   } : undefined);
+  const expectedPhone = useRef(business?.phone ?? null);
+  const tourTrigger = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [success, setSuccess] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -146,21 +148,18 @@ export function BusinessProfileForm({
 
   const onSubmit = async (data: BusinessProfileInput) => {
     if (readOnly) return;
-    if (isNewBusiness || (data.phone ?? '').trim() !== (business?.phone ?? '').trim()) {
-      const phoneError = primaryPhoneError(data.phone ?? '', isNewBusiness);
-      if (phoneError) {
-        setError('phone', { type: 'validate', message: phoneError }, { shouldFocus: true });
-        onSaveResult?.(false);
-        return;
-      }
-    }
     setSuccess(false);
     setGlobalError(null);
-    const result = await saveBusinessProfile({ ...data, expected_identity: expectedIdentity.current });
+    const result = await saveBusinessProfile({
+      ...data,
+      expected_identity: expectedIdentity.current,
+      expected_phone: expectedPhone.current,
+    });
 
     onSaveResult?.(result.success);
     if (result.success) {
       expectedIdentity.current = { legal_name: data.legal_name, gstin: data.gstin, state_code: data.state_code };
+      expectedPhone.current = data.phone;
       setSuccess(true);
       if (isNewBusiness) {
         setShowCelebration(true);
@@ -198,6 +197,7 @@ export function BusinessProfileForm({
         {/* Guided Tour Trigger Button */}
         {!readOnly && (
           <button
+            ref={tourTrigger}
             type="button"
             onClick={() => setIsTourOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer shadow-2xs"
@@ -261,7 +261,6 @@ export function BusinessProfileForm({
             errors={errors}
             identityLocked={identityLocked}
             signInEmail={signInEmail}
-            primaryPhoneRequired={isNewBusiness}
             showPrimaryPhonePrompt={!isNewBusiness && !readOnly && !watchedPhone?.trim()}
             watchedTagline={watchedTagline}
             setValue={setValue}
@@ -329,7 +328,10 @@ export function BusinessProfileForm({
       {!readOnly && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
-          onClose={() => setIsTourOpen(false)}
+          onClose={() => {
+            setIsTourOpen(false);
+            requestAnimationFrame(() => tourTrigger.current?.focus({ preventScroll: true }));
+          }}
           showCelebration={showCelebration}
           onCelebrationDismiss={() => setShowCelebration(false)}
         />

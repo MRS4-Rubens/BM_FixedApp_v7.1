@@ -430,7 +430,7 @@ describe('COMP-001: Document Immutability and Seller Snapshots', () => {
 
       // Mutate live business in DB to simulate subsequent profile edits
       await pg.query(
-        `UPDATE businesses SET legal_name = 'Completely New Name Ltd', trade_name = 'NewBrand', city = 'Mumbai', state_code = '27', logo_storage_key = 'logos/new-brand.png' WHERE id = $1`,
+        `UPDATE businesses SET legal_name = 'Completely New Name Ltd', trade_name = 'NewBrand', city = 'Mumbai', state_code = '27', phone = '(022) 2345-6789', logo_storage_key = 'logos/new-brand.png' WHERE id = $1`,
         [businessId],
       );
 
@@ -448,6 +448,7 @@ describe('COMP-001: Document Immutability and Seller Snapshots', () => {
       const printFields = toInvoicePrintFields(seller);
       expect(printFields.business_name).toBe('Alpha Corp India Pvt Ltd');
       expect(printFields.city).toBe('Bengaluru');
+      expect(printFields.phone).toBe('+919876543210');
       expect(printFields.logo_storage_key).toBe('logos/alpha-logo.png');
 
       // Verify credit note read still returns original details
@@ -456,11 +457,12 @@ describe('COMP-001: Document Immutability and Seller Snapshots', () => {
       expect(cnData.business.legal_name).toBe('Alpha Corp India Pvt Ltd');
       expect(cnData.business.city).toBe('Bengaluru');
       expect(cnData.business.gstin).toBe('29ABCDE1234F1Z5');
+      expect(cnData.business.phone).toBe('+919876543210');
       expect(cnData.business.logo_storage_key).toBe('logos/alpha-logo.png');
 
       // Revert business for remaining tests
       await pg.query(
-        `UPDATE businesses SET legal_name = 'Alpha Corp India Pvt Ltd', trade_name = 'Alpha Corp', city = 'Bengaluru', state_code = '29', logo_storage_key = 'logos/alpha-logo.png' WHERE id = $1`,
+        `UPDATE businesses SET legal_name = 'Alpha Corp India Pvt Ltd', trade_name = 'Alpha Corp', city = 'Bengaluru', state_code = '29', phone = '+919876543210', logo_storage_key = 'logos/alpha-logo.png' WHERE id = $1`,
         [businessId],
       );
     }, 60_000);

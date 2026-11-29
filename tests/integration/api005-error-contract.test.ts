@@ -211,6 +211,7 @@ describe('API-005: Error handling contract and information leakage prevention', 
     state.businessId = BIZ_B_ID;
 
     const res = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Business Beta Renamed',
       gstin: SHARED_GSTIN, // Collides with Business A!
       registration_type: 'regular',
@@ -263,6 +264,7 @@ describe('API-005: Error handling contract and information leakage prevention', 
     state.db = brokenDb;
 
     const res = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Business Beta',
       gstin: '29XYZAB1234C1Z1',
       registration_type: 'regular',

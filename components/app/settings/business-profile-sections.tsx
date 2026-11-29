@@ -59,7 +59,7 @@ export function AddressSection({
 
       <div className="space-y-3">
         <div className="grid gap-2.5 sm:gap-3 sm:grid-cols-2">
-          <div data-tour-step="6" className="relative scroll-mt-28">
+          <div data-tour-target="address_line1" className="relative scroll-mt-28">
             <label htmlFor={`${id}-address-line1`} className={labelClass}>
               <MapPin className="size-3.5 text-amber-800 shrink-0" />
               <span>Address Line 1 <span className="text-destructive">*</span></span>
@@ -91,7 +91,7 @@ export function AddressSection({
         </div>
 
         <div className="grid gap-2.5 sm:gap-3 grid-cols-1 sm:grid-cols-12">
-          <div data-tour-step="7" className="sm:col-span-5 relative scroll-mt-28">
+          <div data-tour-target="city" className="sm:col-span-5 relative scroll-mt-28">
             <label htmlFor={`${id}-city`} className={labelClass}>
               <Navigation className="size-3.5 text-amber-800 shrink-0" />
               <span>City <span className="text-destructive">*</span></span>
@@ -106,7 +106,7 @@ export function AddressSection({
             {errors.city && <p className={errorClass}>{errors.city.message}</p>}
           </div>
 
-          <div data-tour-step="8" className="sm:col-span-4 relative scroll-mt-28">
+          <div data-tour-target="state_code" className="sm:col-span-4 relative scroll-mt-28">
             <label htmlFor={`${id}-state-code`} className={labelClass}>
               <Globe className="size-3.5 text-amber-800 shrink-0" />
               <span>State <span className="text-destructive">*</span></span>
@@ -131,7 +131,7 @@ export function AddressSection({
             {errors.state_code && <p className={errorClass}>{errors.state_code.message}</p>}
           </div>
 
-          <div data-tour-step="9" className="sm:col-span-3 relative scroll-mt-28">
+          <div data-tour-target="pincode" className="sm:col-span-3 relative scroll-mt-28">
             <label htmlFor={`${id}-pincode`} className={labelClass}>
               <Hash className="size-3.5 text-amber-800 shrink-0" />
               <span>Pincode <span className="text-destructive">*</span></span>
@@ -166,7 +166,7 @@ export function BankDetailsSection({
   readOnly = false,
 }: BankDetailsSectionProps) {
   return (
-    <div className={sectionClass}>
+    <div data-tour-target="bank_details" className={sectionClass}>
       <div className="flex items-center justify-between pb-2 border-b border-[oklch(0.82_0.015_255)] mb-3">
         <div className="flex items-center gap-2">
           <div className="flex size-5.5 shrink-0 items-center justify-center rounded-full bg-rose-900 text-[11px] font-black text-white shadow-xs">
