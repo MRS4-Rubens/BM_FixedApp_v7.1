@@ -287,6 +287,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
 
     // User D attempts to edit GSTIN to Business A's GSTIN
     const resEdit = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Tenant Delta (Updated)',
       gstin: GSTIN_A, // collision with Business A
       state_code: '29',
@@ -380,6 +381,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
     state.isPlatformAdmin = false;
     loginAs(userDId, businessId);
     const payload = {
+      phone: '9876543210',
       ...previous,
       expected_identity: previous,
       registration_type: 'regular',
@@ -434,6 +436,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
 
     // GSTIN change allowed when only draft exists
     const resAllow = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Tenant Echo (Renamed)',
       gstin: GSTIN_E_NEW,
       state_code: '29',
@@ -488,6 +491,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
     // 5c. Now that an invoice is finalized, GSTIN change must be rejected with IDENTITY_LOCKED
     const GSTIN_E_REJECTED = '29ABCDE1234F1Z7';
     const resLockGstin = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Tenant Echo (Attempted)',
       gstin: GSTIN_E_REJECTED,
       state_code: '29',
@@ -506,6 +510,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
 
     // 5d. State-only-differing payload (with consistent prefix) also rejected
     const resLockState = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Tenant Echo (Attempted)',
       gstin: '27ABCDE1234F1Z6',
       state_code: '27',
@@ -522,25 +527,46 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
       buildIdentityLockedMessage(SUPPORT_EMAIL)
     );
 
-    // 5e. Payload with SAME gstin/state but different address is allowed
-    await pg.query('UPDATE businesses SET phone = NULL WHERE id = $1', [businessEId]);
-    const resAllowAddress = await saveBusinessProfile({
+    // 5e. Finalization locks identity, while a profile save still requires a valid phone.
+    const contactUpdate = {
       legal_name: 'Tenant Echo (Renamed)',
       gstin: GSTIN_E_NEW,
       state_code: '29',
-      registration_type: 'regular',
+      registration_type: 'regular' as const,
       address_line1: '999 New Street Road',
       city: 'Bengaluru',
       pincode: '560001',
+    };
+    for (const phone of [undefined, '', '   ', '12345']) {
+      expect(await saveBusinessProfile({ ...contactUpdate, phone })).toMatchObject({
+        success: false, error: { code: 'VALIDATION_ERROR', fieldErrors: { phone: [expect.any(String)] } },
+      });
+    }
+    const storedContact = await pg.query('SELECT phone, address_line1 FROM businesses WHERE id = $1', [businessEId]);
+    expect(storedContact.rows[0]).toEqual({ phone: '9876543210', address_line1: '200 Echo Road' });
+
+    expect(await saveBusinessProfile({ ...contactUpdate, phone: '+91 91234-56789' })).toMatchObject({ success: true });
+
+    // An older blank profile must supply a valid phone on its next save.
+    await pg.query('UPDATE businesses SET phone = NULL WHERE id = $1', [businessEId]);
+    const db = state.db as import('@/lib/db/client').DbTransaction;
+    const parsedContact = businessProfileSchema.parse({ ...contactUpdate, phone: '(022) 2345-6789' });
+    await expect(db.transaction((tx) =>
+      saveBusinessProfileInTransaction(tx, { userId: userEId, profile: { ...parsedContact, phone: '' } }),
+    )).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(await saveBusinessProfile(contactUpdate)).toMatchObject({
+      success: false, error: { code: 'VALIDATION_ERROR', fieldErrors: { phone: ['Primary phone is required.'] } },
     });
+    const resAllowAddress = await saveBusinessProfile(parsedContact);
     expect(resAllowAddress.success).toBe(true);
 
-    const updatedBiz = await pg.query<{ address_line1: string; gstin: string }>(
-      'SELECT address_line1, gstin FROM businesses WHERE id = $1',
+    const updatedBiz = await pg.query<{ address_line1: string; gstin: string; phone: string }>(
+      'SELECT address_line1, gstin, phone FROM businesses WHERE id = $1',
       [businessEId]
     );
     expect(updatedBiz.rows[0]?.address_line1).toBe('999 New Street Road');
     expect(updatedBiz.rows[0]?.gstin).toBe(GSTIN_E_NEW);
+    expect(updatedBiz.rows[0]?.phone).toBe('(022) 2345-6789');
   });
 
   it('6. Platform admin override works with mandatory reason and audit, rejects non-admins and validation errors', async () => {
@@ -689,6 +715,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
 
     loginAs(userEId, businessEId);
     const ownerRename = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Owner name change attempt',
       gstin: GSTIN_ADMIN_TARGET,
       state_code: '27',
@@ -734,6 +761,7 @@ describe('AUTH-004: GSTIN Squatting, Idempotent First-Time Setup & Identity Lock
     loginAs(staffId, businessEId, 'staff');
 
     const resStaff = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Staff Unauthorized Edit',
       gstin: '29STAFF1234F1Z9',
       state_code: '29',

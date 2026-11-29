@@ -201,6 +201,7 @@ describe('API-007: Profile settings isolation and plan gating', () => {
     await pg.query('UPDATE users SET business_id = $1 WHERE id = $2', [paidBizId, state.userId]);
 
     const res = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Paid Biz Corp',
       trade_name: 'Paid Biz',
       gstin: '29ABCDE1234F1Z5',
@@ -248,6 +249,7 @@ describe('API-007: Profile settings isolation and plan gating', () => {
     await pg.query('UPDATE users SET business_id = $1 WHERE id = $2', [paidBizId, state.userId]);
 
     const res = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Stale Test Corp',
       trade_name: 'Stale Test',
       gstin: '29ABCDE1234F2Z5',
@@ -299,6 +301,7 @@ describe('API-007: Profile settings isolation and plan gating', () => {
     await pg.query('UPDATE users SET business_id = $1 WHERE id = $2', [freeBizId, state.userId]);
 
     const res = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Free Biz Corp',
       trade_name: 'Free Biz',
       gstin: '29AAAAA0000A1Z5',

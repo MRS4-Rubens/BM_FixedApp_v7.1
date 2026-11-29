@@ -13,7 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import type { businesses } from '@/lib/db/schema';
-import { businessProfileSchema, primaryPhoneError, type BusinessProfileInput } from '@/lib/validations/business';
+import { businessProfileSchema, type BusinessProfileInput } from '@/lib/validations/business';
 import { saveBusinessProfile } from '@/lib/actions/business/save-business-profile';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';
 import { ProfileSpotlightTour } from './profile-spotlight-tour';
@@ -146,14 +146,6 @@ export function BusinessProfileForm({
 
   const onSubmit = async (data: BusinessProfileInput) => {
     if (readOnly) return;
-    if (isNewBusiness || (data.phone ?? '').trim() !== (business?.phone ?? '').trim()) {
-      const phoneError = primaryPhoneError(data.phone ?? '', isNewBusiness);
-      if (phoneError) {
-        setError('phone', { type: 'validate', message: phoneError }, { shouldFocus: true });
-        onSaveResult?.(false);
-        return;
-      }
-    }
     setSuccess(false);
     setGlobalError(null);
     const result = await saveBusinessProfile({ ...data, expected_identity: expectedIdentity.current });
@@ -261,7 +253,6 @@ export function BusinessProfileForm({
             errors={errors}
             identityLocked={identityLocked}
             signInEmail={signInEmail}
-            primaryPhoneRequired={isNewBusiness}
             showPrimaryPhonePrompt={!isNewBusiness && !readOnly && !watchedPhone?.trim()}
             watchedTagline={watchedTagline}
             setValue={setValue}
@@ -329,7 +320,6 @@ export function BusinessProfileForm({
       {!readOnly && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
-          isNewBusiness={isNewBusiness}
           onClose={() => setIsTourOpen(false)}
           showCelebration={showCelebration}
           onCelebrationDismiss={() => setShowCelebration(false)}

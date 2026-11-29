@@ -336,6 +336,7 @@ describe('DB-007: Audit log integrity, append-only triggers, and coverage', () =
 
     // 5d. Bank account changes stay available after finalization locks business identity.
     const profRes = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Audit Test Corp',
       trade_name: 'Audit Corp',
       gstin: '29ABCDE1234F1Z5',
@@ -362,6 +363,7 @@ describe('DB-007: Audit log integrity, append-only triggers, and coverage', () =
     // 5e. No-op profile edit writes NO audit row
     const countBefore = await pg.query<{ c: number }>(`SELECT count(*)::int as c FROM audit_log WHERE action = 'profile_update'`);
     const noopRes = await saveBusinessProfile({
+      phone: '9876543210',
       legal_name: 'Audit Test Corp',
       trade_name: 'Audit Corp',
       gstin: '29ABCDE1234F1Z5',

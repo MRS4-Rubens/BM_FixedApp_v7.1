@@ -52,7 +52,7 @@ const TOUR_STEPS: readonly TourStep[] = [
   {
     target: 'phone',
     title: 'Primary Phone',
-    description: 'Enter the main number customers can use to reach your business.',
+    description: 'Enter a business contact number to save your profile. Customers can use this number to reach you.',
     placement: 'top',
   },
   {
@@ -142,7 +142,6 @@ function getTargetVisibility(element: HTMLElement) {
 
 interface ProfileSpotlightTourProps {
   isOpen: boolean
-  isNewBusiness: boolean
   onClose: () => void
   showCelebration?: boolean
   onCelebrationDismiss?: () => void
@@ -150,7 +149,6 @@ interface ProfileSpotlightTourProps {
 
 export function ProfileSpotlightTour({
   isOpen,
-  isNewBusiness,
   onClose,
   showCelebration = false,
   onCelebrationDismiss,
@@ -601,9 +599,7 @@ export function ProfileSpotlightTour({
         </div>
 
         <p className="mb-3 text-sm leading-relaxed text-slate-600">
-          {currentStep.target === 'phone' && isNewBusiness
-            ? 'A primary contact number is required to register your business.'
-            : currentStep.description}
+          {currentStep.description}
         </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5">

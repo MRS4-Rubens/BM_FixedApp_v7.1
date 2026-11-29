@@ -17,7 +17,7 @@ import { getIndianFinancialYearForDate } from '@/lib/invoices/financial-year';
 import { formatIstDateAsIso } from '@/lib/invoices/ist-date';
 import { DEFAULT_INVOICE_TEMPLATE_ID } from '@/lib/invoices/template-ids';
 import { checkInvoiceSettingsEntitlement } from '@/lib/subscriptions/invoice-settings-gate';
-import { primaryPhoneError, type businessProfileSchema } from '@/lib/validations/business';
+import { primaryPhoneSchema, type businessProfileSchema } from '@/lib/validations/business';
 import { normaliseInvoiceTagline } from '@/lib/business/invoice-tagline';
 import { diffBusinessIdentity, buildIdentityLockedMessage } from './identity-policy';
 import { hasFinalizedInvoices } from './identity-lock';
@@ -63,6 +63,11 @@ export async function saveBusinessProfileInTransaction(
   }
 
   // 3. Build profileData
+  const phone = primaryPhoneSchema.safeParse(params.profile.phone);
+  if (!phone.success) {
+    const messages = phone.error.issues.map((issue) => issue.message);
+    throw new ActionError(messages[0], { code: 'VALIDATION_ERROR', fieldErrors: { phone: messages } });
+  }
   const profileData = {
     legal_name: params.profile.legal_name,
     trade_name: params.profile.trade_name || null,
@@ -74,7 +79,7 @@ export async function saveBusinessProfileInTransaction(
     city: params.profile.city,
     state_code: params.profile.state_code,
     pincode: params.profile.pincode,
-    phone: params.profile.phone?.trim() || null,
+    phone: phone.data,
     email: params.profile.email || null,
     bank_account_name: params.profile.bank_account_name || null,
     bank_account_number: params.profile.bank_account_number || null,
@@ -87,11 +92,6 @@ export async function saveBusinessProfileInTransaction(
 
   // 4. If user.business_id === null -> CREATE
   if (user.business_id === null) {
-    const phoneError = primaryPhoneError(profileData.phone ?? '', true);
-    if (phoneError) {
-      throw new ActionError(phoneError, { code: 'VALIDATION_ERROR', fieldErrors: { phone: [phoneError] } });
-    }
-
     const trialEndsAt = new Date(now.getTime() + TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000);
     const subscription = {
       subscription_plan: 'trial' as const,
@@ -213,14 +213,6 @@ export async function saveBusinessProfileInTransaction(
   }
 
   const businessId = user.business_id;
-  if (params.profile.phone === undefined || params.profile.phone.trim() === (current.phone ?? '').trim()) {
-    profileData.phone = current.phone;
-  } else {
-    const phoneError = primaryPhoneError(profileData.phone ?? '', false);
-    if (phoneError) {
-      throw new ActionError(phoneError, { code: 'VALIDATION_ERROR', fieldErrors: { phone: [phoneError] } });
-    }
-  }
   const change = diffBusinessIdentity(current, {
     gstin: params.profile.gstin,
     state_code: params.profile.state_code,

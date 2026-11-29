@@ -16,13 +16,14 @@ import {
 
 export const legalBusinessNameSchema = z.string().trim().min(1, 'Legal business name is required').max(200);
 
-export function primaryPhoneError(value: string, required: boolean): string | undefined {
-  const phone = value.trim();
-  if (!phone) return required ? 'Primary phone is required.' : undefined;
-  if (!/^(?:\+91|0)?[1-9]\d{9}$/.test(phone.replace(/[\s()-]/g, ''))) {
-    return 'Enter a valid Indian mobile or landline number, including the area code for a landline.';
-  }
-}
+export const primaryPhoneSchema = z
+  .string({ error: 'Primary phone is required.' })
+  .trim()
+  .min(1, 'Primary phone is required.')
+  .max(24, 'Primary phone must be 24 characters or fewer.')
+  .refine((phone) => !phone || /^(?:\+91|0)?[1-9]\d{9}$/.test(phone.replace(/[\s()-]/g, '')), {
+    message: 'Enter a valid Indian mobile or landline number, including the area code for a landline.',
+  });
 
 export const businessProfileSchema = z.object({
   legal_name: legalBusinessNameSchema,
@@ -40,7 +41,7 @@ export const businessProfileSchema = z.object({
   city: z.string().min(1, 'City is required').max(100),
   state_code: z.string().min(2).max(2),
   pincode: z.string().regex(PINCODE_REGEX, 'Enter a valid 6-digit pincode'),
-  phone: z.string().max(24).optional(),
+  phone: primaryPhoneSchema,
   email: z.string().email('Enter a valid email').optional().or(z.literal('')),
   bank_account_name: z.string().max(200).optional().or(z.literal('')),
   bank_account_number: z.string().max(30).optional().or(z.literal('')),

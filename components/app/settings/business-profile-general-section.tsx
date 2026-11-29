@@ -30,7 +30,6 @@ export interface GeneralDetailsSectionProps {
   errors: FieldErrors<BusinessProfileInput>;
   identityLocked?: boolean;
   signInEmail?: string | null;
-  primaryPhoneRequired?: boolean;
   showPrimaryPhonePrompt?: boolean;
   onProgrammaticEdit?: () => void;
   watchedTagline?: string;
@@ -44,7 +43,6 @@ export function GeneralDetailsSection({
   errors,
   identityLocked = false,
   signInEmail,
-  primaryPhoneRequired = false,
   showPrimaryPhonePrompt = false,
   onProgrammaticEdit,
   watchedTagline = '',
@@ -223,14 +221,14 @@ export function GeneralDetailsSection({
           <div data-tour-target="phone" className="relative scroll-mt-28">
             <label htmlFor={`${id}-phone`} className={labelClass}>
               <Phone className="size-3.5 text-emerald-800 shrink-0" />
-              <span>Primary Phone {primaryPhoneRequired && <span className="text-destructive">*</span>}</span>
+              <span>Primary Phone <span className="text-destructive">*</span></span>
             </label>
             <input
               id={`${id}-phone`}
               type="tel"
               autoComplete="tel"
               maxLength={24}
-              required={primaryPhoneRequired}
+              required
               aria-invalid={Boolean(errors.phone)}
               aria-describedby={errors.phone || showPrimaryPhonePrompt ? `${id}-phone-message` : undefined}
               disabled={readOnly}
@@ -240,7 +238,7 @@ export function GeneralDetailsSection({
             {errors.phone ? (
               <p id={`${id}-phone-message`} className={errorClass}>{errors.phone.message}</p>
             ) : showPrimaryPhonePrompt && (
-              <p id={`${id}-phone-message`} className="mt-1 text-xs text-muted-foreground">Add a primary contact number for your business.</p>
+              <p id={`${id}-phone-message`} className="mt-1 text-xs text-muted-foreground">Add a business contact number to save your profile.</p>
             )}
           </div>
 
