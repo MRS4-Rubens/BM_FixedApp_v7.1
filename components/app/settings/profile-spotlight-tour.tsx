@@ -261,7 +261,12 @@ export function ProfileSpotlightTour({
 
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(handleResize)
     observer?.observe(card)
-    if (element) observer?.observe(element)
+    if (element) {
+      observer?.observe(element)
+      // A validation message above the field can move it without changing its own size.
+      const layout = element.closest('form') ?? element.parentElement
+      if (layout) observer?.observe(layout)
+    }
     return () => {
       cancelAnimationFrame(frame)
       clearTimeout(settleTimer)
