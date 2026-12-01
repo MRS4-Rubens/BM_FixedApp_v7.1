@@ -71,7 +71,7 @@ describe('SEC-001 production migration workflow', () => {
   });
 
   it('pins both jobs to identical full action commit SHAs', () => {
-    const pins = (job: string) => [...job.matchAll(/^\s+uses: (\S+)@(\S+)/gm)];
+    const pins = (job: string) => [...job.matchAll(/^[ \t]+(?:-[ \t]+)?uses:[ \t]+(\S+)@(\S+)/gm)];
     const preflightPins = pins(preflight);
     expect(preflightPins).toHaveLength(3);
     expect(pins(migrate).map((pin) => pin[0])).toEqual(preflightPins.map((pin) => pin[0]));
