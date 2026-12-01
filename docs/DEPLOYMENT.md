@@ -30,12 +30,21 @@
 - **Local production build:** `pnpm build` on your PC needs a public HTTPS app address, because the build checks `NEXT_PUBLIC_APP_URL`. Use a placeholder that is never served: `NEXT_PUBLIC_APP_URL=https://bm-local.test pnpm build` (PowerShell: `$env:NEXT_PUBLIC_APP_URL='https://bm-local.test'; pnpm build`).
 
 ## Database migrations (production)
-Migrations are NOT applied automatically. Use GitHub -> Actions -> "Production DB migration (manual)".
-1. Create a fresh Neon backup branch of production first.
-2. Additive change (new table/column/index): run the workflow from the PR branch BEFORE merging, then merge.
-3. Destructive change (drop/rename): merge first, then run the workflow.
-4. Run with: backup = yes, confirm = MIGRATE. Requires repository secret `DATABASE_URL_UNPOOLED` (Neon direct, non-pooled URL).
-5. Migrations run inside one transaction; a failure leaves the database unchanged. Restore from the backup branch only as a last resort.
+Migrations run manually from protected `main` via GitHub Actions → **Production DB migration (manual)**. Render deploys merges automatically, so ship backwards-compatible schema additions in a schema-only release and apply them before shipping application code that needs them. Remove old schema in a later release after checking that both running and rollback versions no longer need it.
+
+1. Review and merge the migration through a PR. Record the full commit SHA, planned migrations, and rollback plan.
+2. Create a fresh production Neon backup branch and record it in the change record.
+3. Dispatch from `main` with the reviewed commit SHA, backup = yes, and confirm = MIGRATE. Checks run without a production database credential.
+4. A separate authorized reviewer checks the commit, planned migrations, and backup evidence before approving the protected job. Retain the Actions run link and result. Migrations run in a transaction. Restore only as a last resort.
+
+### GitHub and Neon setup for SEC-001
+
+Configure these controls with separate production approval before merging the workflow changes.
+
+- Create `production-migration` in GitHub **Settings → Environments**. Select deployment branches and tags, allow exactly the branch `main`, and add no tag rules. Require a reviewer other than the operator, enable prevention of self-review, and disable administrator bypass. Set `PRODUCTION_MIGRATION_DATABASE_URL` only as an environment secret. Use a dedicated direct Neon login with the object ownership or delegated rights required for migrations, scoped to the production database. Keep it out of Render and repository-wide Actions secrets.
+- Create `production-backup` with the same `main` branch restriction and no tag rule. Keep this environment unattended for the scheduled job. Set `PRODUCTION_BACKUP_DATABASE_URL` to a dedicated read-only direct Neon login. Place `BACKUP_ENCRYPTION_PASSPHRASE`, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, and `BACKUP_S3_SECRET_ACCESS_KEY` in this environment. Keep the backup enable and bucket variables as before.
+- On a disposable TEST branch, prove that the backup login can dump all required objects, including app and Neon Auth data, and cannot write or change schema. Check grants for existing and newly created objects. The login must not inherit a write-capable or owner role. Verify the planned migration with the intended migration role on TEST as well.
+- Before merging, confirm which consumers use the legacy repository secret and whether the underlying login is shared with Render or any other service. Schedule the merge outside the backup window and verify no backup or migration is running. At cutover, retire the legacy repository secret and old backup repository secrets once the environment-scoped equivalents are ready. Rotate or revoke the old credentials after checking every consumer. Verify the first approved scheduled backup result and escalate a missed run promptly. Keep credential values out of the change record.
 
 ## Rules for migration files
 - Generate with `pnpm db:generate`; commit the SQL AND the snapshot. Never hand-write snapshots; never use `db:push` on shared databases.
@@ -52,7 +61,7 @@ The authoritative reference for every configuration variable is the table in [`R
 
 Key deployment requirements:
 - **Production variables**: set in the Render service (checklist section 4.1, "During testing" vs "After switch"). `NEXT_PUBLIC_APP_URL` is the Render address (`https://<name>.onrender.com`) and `NEXT_PUBLIC_SUPPORT_EMAIL` is required.
-- **Direct database access**: `DATABASE_URL_UNPOOLED` is a GitHub repository secret, used by the manual production migration workflow (`.github/workflows/migrate-production.yml`) and the nightly backup (`.github/workflows/backup-db.yml`).
+- **Direct database access**: the migration and backup workflows each receive their own environment-scoped secret and pass it internally as `DATABASE_URL_UNPOOLED`.
 - **Browser tests (E2E)**: run against the separate test Neon project, as described in [`docs/e2e-staging-setup.md`](e2e-staging-setup.md).
 
 ## Database integrity guards (DB-001)
@@ -357,7 +366,7 @@ For a real incident (both paths: Neon 6-hour restore **and** restore from a dump
    - Render `DATABASE_URL` → the recovered database's **pooled** URL (the app);
    - if the recovered database is a **new branch**: Render `NEON_AUTH_BASE_URL` → that branch's **Auth URL** (each Neon branch has its own sign-in service), and add the Render address to that branch's trusted domains. An in-place restore keeps the same Auth URL.
    - In the active Neon Auth branch, verify **Revoke sessions on password reset** and the trusted Render origin before resuming.
-   - GitHub secret `DATABASE_URL_UNPOOLED` → its **direct** URL (otherwise the nightly backup and the migration workflow keep using the old one);
+   - GitHub environment secrets `PRODUCTION_MIGRATION_DATABASE_URL` and `PRODUCTION_BACKUP_DATABASE_URL` → direct URLs for their respective roles on the recovered branch. Verify role grants before resuming either workflow.
    - run the backup workflow once by hand and check a new file appears.
 6. **Validate and re-enter changes with access restricted.** Before resuming, use [Render inbound IP rules](https://render.com/docs/inbound-ip-rules) to admit only the operator and any pilot owners helping with recovery. If the current plan lacks those rules, keep the public service suspended until the team can enforce an equivalent restriction on all public entry points, including the `onrender.com` hostname. With the restriction in place, resume and verify that a connection from outside the allowlist is blocked. Keep automated jobs paused.
    - With an account and inbox you control, sign in in one browser and request and complete a password reset in another. Confirm the link opens the recovered Render service, the old password fails, and the new password works. Confirm the earlier session needs sign-in again once the app's cache expires (allow up to five minutes).

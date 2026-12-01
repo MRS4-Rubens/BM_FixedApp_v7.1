@@ -15,7 +15,10 @@ describe('LAUNCH-L5 nightly backup workflow', () => {
   });
 
   it('is off until BACKUPS_ENABLED=true, never runs in forks, and is read-only on the repo', () => {
-    expect(wf).toContain("if: github.event.repository.fork == false && vars.BACKUPS_ENABLED == 'true'");
+    expect(wf).toContain("if: github.ref == 'refs/heads/main' && github.event.repository.fork == false && vars.BACKUPS_ENABLED == 'true'");
+    expect(wf).toContain('environment: production-backup');
+    expect(wf).toContain('secrets.PRODUCTION_BACKUP_DATABASE_URL');
+    expect(wf).not.toContain('secrets.DATABASE_URL_UNPOOLED');
     expect(wf).toMatch(/permissions:\s*\n\s*contents: read/);
     expect(wf).not.toContain('pull_request');
   });
@@ -42,6 +45,28 @@ describe('LAUNCH-L5 nightly backup workflow', () => {
     expect(wf).toContain("S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET || 'bizfolio-backups' }}");
     expect(wf).toContain('prune daily 7');
     expect(wf).toContain('prune weekly 4');
+  });
+});
+
+describe('SEC-001 production migration workflow', () => {
+  const workflow = read('.github/workflows/migrate-production.yml');
+  const [preflight, migrate] = workflow.split('\n  migrate:');
+
+  it('checks the reviewed SHA and backup confirmation before the environment job', () => {
+    expect(preflight).toContain("if: github.ref == 'refs/heads/main'");
+    expect(preflight).toContain('"$REVIEWED_COMMIT" != "$GITHUB_SHA"');
+    expect(preflight).toContain('"$BACKUP_INPUT" != "yes"');
+    expect(preflight).toContain('pnpm db:check');
+    expect(preflight).not.toContain('secrets.');
+    expect(migrate).toContain('needs: preflight');
+    expect(migrate).toContain("if: github.ref == 'refs/heads/main'");
+    expect(migrate).toContain('ref: ${{ github.sha }}');
+  });
+
+  it('uses a dedicated environment credential only for the migration command', () => {
+    expect(migrate).toContain('environment: production-migration');
+    expect(migrate).toMatch(/steps:[\s\S]*Apply migrations[^\n]*\n\s+env:\s*\n\s+DATABASE_URL_UNPOOLED: \$\{\{ secrets\.PRODUCTION_MIGRATION_DATABASE_URL \}\}/);
+    expect(workflow).not.toContain('secrets.DATABASE_URL_UNPOOLED');
   });
 });
 

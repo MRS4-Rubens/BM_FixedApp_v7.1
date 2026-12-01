@@ -1,5 +1,7 @@
 # Invoice BizFolio — Launch Checklist (₹0 pilot, real launch)
 
+> For live production migrations and backups, follow the [deployment runbook](DEPLOYMENT.md#github-and-neon-setup-for-sec-001). The original launch steps below record the initial setup.
+
 > **Status:** all services decided on 2026-11-18. Nothing below has been built or created yet.
 > **This is the REAL launch setup, not a mock.** We create a **test** version and a **production** version of each service side by side, test everything on the test versions, then **switch Render's values to production** at the end. Production data stays 100% clean.
 > **Goal:** onboard 2 pilot shops (3 users including the owner) for ₹0, then upgrade service by service when people pay.

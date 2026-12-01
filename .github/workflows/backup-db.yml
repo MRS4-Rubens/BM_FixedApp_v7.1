@@ -6,7 +6,8 @@ name: Nightly database backup
 # Off until launch: runs only when the repository VARIABLE `BACKUPS_ENABLED` is `true`. Once enabled, a missing
 # secret FAILS the run (a silent skip would hide that backups stopped).
 #
-# Secrets: DATABASE_URL_UNPOOLED (prod direct URL), BACKUP_ENCRYPTION_PASSPHRASE (also kept in the password
+# Secrets in the production-backup environment: PRODUCTION_BACKUP_DATABASE_URL (read-only direct URL),
+#          BACKUP_ENCRYPTION_PASSPHRASE (also kept in the password
 #          manager: without it no backup can be opened), BACKUP_S3_ENDPOINT (e.g. https://s3.<region>.idrivee2.com),
 #          BACKUP_S3_REGION, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY.
 # Variable: BACKUP_S3_BUCKET (default bizfolio-backups).
@@ -34,9 +35,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Never in forks; nothing until the owner turns backups on.
-    if: github.event.repository.fork == false && vars.BACKUPS_ENABLED == 'true'
+    if: github.ref == 'refs/heads/main' && github.event.repository.fork == false && vars.BACKUPS_ENABLED == 'true'
+    environment: production-backup
     env:
-      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+      DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_BACKUP_DATABASE_URL }}
       BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
       AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
