@@ -65,8 +65,17 @@ describe('SEC-001 production migration workflow', () => {
 
   it('uses a dedicated environment credential only for the migration command', () => {
     expect(migrate).toContain('environment: production-migration');
+    expect(migrate.split('secrets.PRODUCTION_MIGRATION_DATABASE_URL')).toHaveLength(2);
     expect(migrate).toMatch(/steps:[\s\S]*Apply migrations[^\n]*\n\s+env:\s*\n\s+DATABASE_URL_UNPOOLED: \$\{\{ secrets\.PRODUCTION_MIGRATION_DATABASE_URL \}\}/);
     expect(workflow).not.toContain('secrets.DATABASE_URL_UNPOOLED');
+  });
+
+  it('pins both jobs to identical full action commit SHAs', () => {
+    const pins = (job: string) => [...job.matchAll(/^\s+uses: (\S+)@(\S+)/gm)];
+    const preflightPins = pins(preflight);
+    expect(preflightPins).toHaveLength(3);
+    expect(pins(migrate).map((pin) => pin[0])).toEqual(preflightPins.map((pin) => pin[0]));
+    for (const [, , sha] of preflightPins) expect(sha).toMatch(/^[a-f0-9]{40}$/);
   });
 });
 
