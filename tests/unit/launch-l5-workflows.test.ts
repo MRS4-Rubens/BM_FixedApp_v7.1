@@ -71,11 +71,13 @@ describe('SEC-001 production migration workflow', () => {
   });
 
   it('pins both jobs to identical full action commit SHAs', () => {
-    const pins = (job: string) => [...job.matchAll(/^[ \t]+(?:-[ \t]+)?uses:[ \t]+(\S+)@(\S+)/gm)];
+    const pins = (job: string) =>
+      [...job.matchAll(/^[ \t]+(?:-[ \t]+)?uses:[ \t]*([^\r\n]*)/gm)]
+        .map(([, value]) => value.split('#', 1)[0].trim());
     const preflightPins = pins(preflight);
     expect(preflightPins).toHaveLength(3);
-    expect(pins(migrate).map((pin) => pin[0])).toEqual(preflightPins.map((pin) => pin[0]));
-    for (const [, , sha] of preflightPins) expect(sha).toMatch(/^[a-f0-9]{40}$/);
+    expect(pins(migrate)).toEqual(preflightPins);
+    for (const pin of preflightPins) expect(pin).toMatch(/^[\w.-]+\/[\w.-]+@[a-f0-9]{40}$/);
   });
 });
 

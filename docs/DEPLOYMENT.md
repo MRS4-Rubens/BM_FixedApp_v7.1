@@ -356,7 +356,7 @@ Follow this checklist when processing an account closure request:
 
 For a real incident (both paths: Neon 6-hour restore **and** restore from a dump):
 
-1. **Stop all writes first, whichever path you take**, user and automated alike: **suspend the Render service** (Render → service → Suspend) and **pause both cron-job.org jobs**; do not run the manual cron workflow. Asking users to pause is not enough, because scheduled jobs would keep writing. Note the time. Anything written after the restore point and before this moment exists only in the pre-restore database.
+1. **Stop all writes first, whichever path you take**, user and automated alike. Suspend the Render service and pause both cron-job.org jobs. Hold new GitHub migration dispatches and approvals, cancel queued or waiting migration runs, and wait for any running migration and background jobs to finish safely. Leave the manual cron workflow paused. Record the write cutoff only after these checks. Anything written after the restore point and before this moment exists only in the pre-restore database.
 2. **Keep the pre-restore database** until step 4 is done:
    - restore from a dump, or a **new branch created from a past time**: the original branch is untouched and is the pre-restore database;
    - **in-place restore** of the branch (Neon instant restore): Neon keeps the pre-restore state as a separate backup branch; find it in the branch list after restoring ([Neon instant restore](https://neon.com/docs/postgres/backup-restore/branch-restore)).
