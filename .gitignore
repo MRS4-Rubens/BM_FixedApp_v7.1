@@ -1,12 +1,10 @@
 .vercel/
 
 # Environment variables
-.env
-.env.local
-.env.*.local
-.env.production
-.env.development
-!.env.example
+.env*
+
+# Local agent skills
+.agents/
 
 # Common ignores
 node_modules/
@@ -35,4 +33,3 @@ docs/SERVICES_NOTES.md
 /test-results/
 /e2e/.auth/
 /e2e/.state/
-.env.e2e*
