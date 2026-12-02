@@ -25,13 +25,14 @@ concurrency:
 
 jobs:
   migrate:
+    if: github.ref == 'refs/heads/main'
+    environment: production-migrations
     name: Apply pending migrations to production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       CONFIRM_INPUT: ${{ inputs.confirm }}
       BACKUP_INPUT: ${{ inputs.backup_branch_created }}
-      DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
     steps:
       - name: Safety guards
         run: |
@@ -41,10 +42,6 @@ jobs:
           fi
           if [ "$CONFIRM_INPUT" != "MIGRATE" ]; then
             echo "::error::Confirmation text must be exactly MIGRATE."
-            exit 1
-          fi
-          if [ -z "$DATABASE_URL_UNPOOLED" ]; then
-            echo "::error::Repository secret DATABASE_URL_UNPOOLED is not set."
             exit 1
           fi
           echo "Branch/ref: $GITHUB_REF_NAME"
@@ -76,4 +73,12 @@ jobs:
         run: pnpm test
 
       - name: Apply migrations (idempotent, transactional)
-        run: pnpm db:migrate
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DATABASE_URL_UNPOOLED" ]; then
+            echo "::error::Set the production database credential in the production-migrations environment."
+            exit 1
+          fi
+          pnpm db:migrate
