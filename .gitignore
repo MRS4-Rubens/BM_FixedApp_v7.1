@@ -28,6 +28,7 @@ coverage/
 # Repomix Output (Prevents the tool from reading its own output)
 repomix-output*
 .repomixignore
+docs/SERVICES_NOTES.md
 
 # Playwright and E2E
 /playwright-report/
