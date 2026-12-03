@@ -1,9 +1,8 @@
 import { auth } from '@/lib/auth/server';
 import { classifyAuthRoute } from '@/lib/auth/auth-path';
 import {
-  enforceLoginRateLimit,
-  enforceRecoveryRateLimit,
-  enforceSignupRateLimit,
+  enforceAuthEmailRateLimit,
+  enforceAuthIpRateLimit,
   type AuthRateLimitResult,
 } from '@/lib/auth/auth-rate-limit';
 import { getClientIp } from '@/lib/rate-limit/upstash';
@@ -14,24 +13,49 @@ const handlers = auth.handler();
 type PostArgs = Parameters<(typeof handlers)['POST']>;
 type PostResult = ReturnType<(typeof handlers)['POST']>;
 
-const MAX_BODY_BYTES_FOR_EMAIL = 8 * 1024;
+const MAX_AUTH_BODY_BYTES = 16 * 1024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-/** Best-effort e-mail extraction from a JSON body WITHOUT consuming the original request (uses clone()). */
-async function readEmailFromBody(request: Request): Promise<string | null> {
-  const contentType = request.headers.get('content-type');
-  if (!contentType || !contentType.toLowerCase().includes('application/json')) {
-    return null;
+function requestTooLarge(): Response {
+  return Response.json({ message: 'Request body is too large.', code: 'PAYLOAD_TOO_LARGE' }, { status: 413 });
+}
+
+/** Buffer only accepted bytes, so neither email extraction nor Neon can read an unbounded request. */
+async function readAuthBody(request: Request): Promise<Uint8Array<ArrayBuffer> | null | Response> {
+  const length = request.headers.get('content-length');
+  if (length !== null && /^\d+$/.test(length) && Number(length) > MAX_AUTH_BODY_BYTES) {
+    return requestTooLarge();
   }
+  if (request.body === null) return null;
+
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(MAX_AUTH_BODY_BYTES);
+  let size = 0;
   try {
-    const raw = await request.clone().text();
-    if (raw.length > MAX_BODY_BYTES_FOR_EMAIL) {
-      return null;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) return bytes.subarray(0, size);
+      if (chunk.value.byteLength > MAX_AUTH_BODY_BYTES - size) {
+        void reader.cancel().catch(() => undefined);
+        return requestTooLarge();
+      }
+      bytes.set(chunk.value, size);
+      size += chunk.value.byteLength;
     }
-    const parsed: unknown = JSON.parse(raw);
+  } catch {
+    return Response.json({ message: 'Could not read the request body.', code: 'INVALID_REQUEST' }, { status: 400 });
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function readEmailFromBody(body: Uint8Array<ArrayBuffer> | null, headers: Headers): string | null {
+  if (body === null || !headers.get('content-type')?.toLowerCase().includes('application/json')) return null;
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
     if (isRecord(parsed) && typeof parsed.email === 'string') {
       const email = parsed.email.trim();
       if (email.length > 0 && email.length <= 254) {
@@ -64,21 +88,23 @@ function blockedResponse(result: Extract<AuthRateLimitResult, { allowed: false }
 
 export const GET = handlers.GET;
 
-export async function POST(...args: PostArgs): PostResult {
-  const [request] = args;
-  const kind = classifyAuthRoute(request.method, new URL(request.url).pathname);
+export async function POST(...[request, context]: PostArgs): PostResult {
+  // Match the same decoded catch-all segments that the Neon handler uses.
+  const { path } = await context.params;
+  const kind = classifyAuthRoute(request.method, '/api/auth/' + path.join('/'));
   if (kind !== null) {
-    const ip = getClientIp(request.headers);
-    const email = kind === 'signup' ? null : await readEmailFromBody(request);
-    const result =
-      kind === 'login'
-        ? await enforceLoginRateLimit({ ip, email })
-        : kind === 'signup'
-          ? await enforceSignupRateLimit({ ip })
-          : await enforceRecoveryRateLimit({ ip, email });
-    if (!result.allowed) {
-      return blockedResponse(result);
-    }
+    const ip = await enforceAuthIpRateLimit(kind, getClientIp(request.headers));
+    if (!ip.allowed) return blockedResponse(ip);
   }
-  return handlers.POST(...args);
+
+  const body = await readAuthBody(request);
+  if (body instanceof Response) return body;
+
+  if (kind === 'login' || kind === 'recovery') {
+    const email = await enforceAuthEmailRateLimit(kind, readEmailFromBody(body, request.headers));
+    if (!email.allowed) return blockedResponse(email);
+  }
+
+  // Replay the original bytes and preserve the URL, headers and cancellation signal.
+  return handlers.POST(body === null ? request : new Request(request, { body }), context);
 }
