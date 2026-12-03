@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
 // LAUNCH-L5 (docs/LAUNCH_CHECKLIST.md 2.7, 2.8): guards on the backup and E2E workflows.
@@ -40,8 +41,103 @@ describe('LAUNCH-L5 nightly backup workflow', () => {
 
   it('keeps 7 daily + 4 weekly copies in bizfolio-backups', () => {
     expect(wf).toContain("S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET || 'bizfolio-backups' }}");
-    expect(wf).toContain('prune daily 7');
-    expect(wf).toContain('prune weekly 4');
+  });
+
+  const backupKey = (prefix: string, day: number) =>
+    `${prefix}/bizfolio-2026-12-${String(day).padStart(2, '0')}T2100Z.dump.gpg`;
+  const page = (keys: string[], next?: string) => ({
+    KeyCount: keys.length,
+    Contents: keys.map((Key) => ({ Key })),
+    IsTruncated: next !== undefined,
+    ...(next === undefined ? {} : { NextContinuationToken: next }),
+  });
+
+  function runPrune(pages: Record<string, unknown[]>) {
+    const script = wf.match(/node <<'NODE'\r?\n([\s\S]*?)\r?\n\s+NODE\r?\n/)?.[1];
+    if (!script) throw new Error('Retention step not found');
+    const removed: string[] = [];
+    const listings: Array<{ Prefix: string; ContinuationToken?: string }> = [];
+    const errors: string[] = [];
+    const exitSignal = new Error('retention exited');
+    let exitCode = 0;
+    const execFileSync = (command: string, args: string[]) => {
+      expect(command).toBe('aws');
+      expect(args).toContain('https://backup.example.invalid');
+      if (args[0] === 's3api' && args[1] === 'list-objects-v2') {
+        expect(args).toContain('--no-paginate');
+        const request = JSON.parse(args[args.indexOf('--cli-input-json') + 1]);
+        expect(request.Bucket).toBe('dummy-backups');
+        listings.push(request);
+        const response = pages[request.Prefix]?.shift();
+        if (response instanceof Error) throw response;
+        return typeof response === 'string' ? response : JSON.stringify(response);
+      }
+      expect(args.slice(0, 3)).toEqual(['s3', 'rm', '--only-show-errors']);
+      removed.push(args[3]);
+      return '';
+    };
+    try {
+      runInNewContext(script, {
+        require: (name: string) => {
+          expect(name).toBe('node:child_process');
+          return { execFileSync };
+        },
+        console: { log: () => {}, error: (message: string) => errors.push(message) },
+        process: {
+          env: { S3_BUCKET: 'dummy-backups', S3_ENDPOINT: 'https://backup.example.invalid' },
+          exit: (code: number) => {
+            exitCode = code;
+            throw exitSignal;
+          },
+        },
+      }, { timeout: 1000 });
+    } catch (error) {
+      if (error !== exitSignal) throw error;
+    }
+    return { exitCode, removed, listings, errors };
+  }
+
+  it('finishes both inventories and removes only old daily and weekly archives across pages', () => {
+    const daily = Array.from({ length: 9 }, (_, i) => backupKey('daily', i + 1));
+    const weekly = Array.from({ length: 5 }, (_, i) => backupKey('weekly', i + 1));
+    const result = runPrune({
+      'daily/': [page([...daily.slice(0, 4), 'daily/read me.txt'], 'second-page'),
+        page([...daily.slice(4), `daily/nested/${daily[0].split('/')[1]}`])],
+      'weekly/': [page(weekly)],
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.listings).toEqual([
+      { Bucket: 'dummy-backups', Prefix: 'daily/' },
+      { Bucket: 'dummy-backups', Prefix: 'daily/', ContinuationToken: 'second-page' },
+      { Bucket: 'dummy-backups', Prefix: 'weekly/' },
+    ]);
+    expect(result.removed).toEqual([daily[0], daily[1], weekly[0]].map((key) => `s3://dummy-backups/${key}`));
+  });
+
+  it('accepts a successful empty inventory without deleting anything', () => {
+    const result = runPrune({
+      'daily/': [{ KeyCount: 0, IsTruncated: false }],
+      'weekly/': [page(['weekly/unrelated.txt'])],
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.removed).toEqual([]);
+  });
+
+  it.each([
+    ['command failed after a page', [page([backupKey('weekly', 1)], 'next'), new Error('list failed')]],
+    ['truncated page omitted a token', [{ KeyCount: 0, IsTruncated: true }]],
+    ['response count did not match', [{ ...page([backupKey('weekly', 1)]), KeyCount: 2 }]],
+    ['repeated continuation token', [page([backupKey('weekly', 1)], 'next'), page([backupKey('weekly', 2)], 'next')]],
+    ['partial JSON', ['{"Contents":[']],
+    ['unexpected prefix', [page([backupKey('daily', 1)])]],
+  ])('fails before any deletion when the weekly inventory is incomplete (%s)', (_case, weeklyPages) => {
+    const result = runPrune({
+      'daily/': [page(Array.from({ length: 8 }, (_, i) => backupKey('daily', i + 1)))],
+      'weekly/': weeklyPages,
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.removed).toEqual([]);
+    expect(result.errors).toEqual(['::error::Backup inventory failed for weekly. No backups were removed.']);
   });
 });
 
