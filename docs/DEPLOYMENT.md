@@ -30,12 +30,12 @@
 - **Local production build:** `pnpm build` on your PC needs a public HTTPS app address, because the build checks `NEXT_PUBLIC_APP_URL`. Use a placeholder that is never served: `NEXT_PUBLIC_APP_URL=https://bm-local.test pnpm build` (PowerShell: `$env:NEXT_PUBLIC_APP_URL='https://bm-local.test'; pnpm build`).
 
 ## Database migrations (production)
-Migrations are NOT applied automatically. Use GitHub -> Actions -> "Production DB migration (manual)".
-1. Create a fresh Neon backup branch of production first.
-2. Additive change (new table/column/index): run the workflow from the PR branch BEFORE merging, then merge.
-3. Destructive change (drop/rename): merge first, then run the workflow.
-4. Run with: backup = yes, confirm = MIGRATE. Requires repository secret `DATABASE_URL_UNPOOLED` (Neon direct, non-pooled URL).
-5. Migrations run inside one transaction; a failure leaves the database unchanged. Restore from the backup branch only as a last resort.
+Use GitHub → Actions → **Production DB migration (manual)** to apply migrations from `main`.
+1. Plan the release so the running app and the database schema stay compatible between the deploy and the manual migration. Use separate releases for incompatible changes or schedule a maintenance window.
+2. Create a fresh Neon backup branch of the active production branch.
+3. Run the workflow from `main` with **backup branch created** set to `yes` and **confirm** set to `MIGRATE`. The designated reviewer approves the job in the `production-migrations` environment.
+4. The job reads `PRODUCTION_MIGRATION_DATABASE_URL` from that environment. Use a direct (unpooled) URL for a role authorized to apply schema changes on the active production database.
+5. Verify the run succeeded. Restore from the backup branch only as a last resort.
 
 ## Rules for migration files
 - Generate with `pnpm db:generate`; commit the SQL AND the snapshot. Never hand-write snapshots; never use `db:push` on shared databases.
@@ -52,7 +52,8 @@ The authoritative reference for every configuration variable is the table in [`R
 
 Key deployment requirements:
 - **Production variables**: set in the Render service (checklist section 4.1, "During testing" vs "After switch"). `NEXT_PUBLIC_APP_URL` is the Render address (`https://<name>.onrender.com`) and `NEXT_PUBLIC_SUPPORT_EMAIL` is required.
-- **Direct database access**: `DATABASE_URL_UNPOOLED` is a GitHub repository secret, used by the manual production migration workflow (`.github/workflows/migrate-production.yml`) and the nightly backup (`.github/workflows/backup-db.yml`).
+- **Nightly backup**: GitHub Actions repository secret `BACKUP_DATABASE_URL_UNPOOLED` holds the direct URL for the read-only `bizfolio_backup` role on production `neondb`.
+- **Manual production migration**: GitHub environment secret `PRODUCTION_MIGRATION_DATABASE_URL` in `production-migrations` holds the separate direct URL for the migration role.
 - **Browser tests (E2E)**: run against the separate test Neon project, as described in [`docs/e2e-staging-setup.md`](e2e-staging-setup.md).
 
 ## Database integrity guards (DB-001)
@@ -139,7 +140,7 @@ If any query returns a non-zero count, remediate legacy rows before migrating:
   ```
 
 ## Database connection pool (DB-006)
-- **Running App vs. Migrations**: The running application uses the pooled connection string (`DATABASE_URL`), which routes through Neon's connection pooler. `DATABASE_URL_UNPOOLED` is direct to compute and is used strictly for migrations (`drizzle.config.ts` / manual migration workflow).
+- **App and migration connections**. The running app uses the pooled `DATABASE_URL`. The production migration workflow passes its protected secret to Drizzle as the job environment variable `DATABASE_URL_UNPOOLED`. The backup workflow uses its own read-only credential.
 - **Settings in `lib/db/pool-config.ts`**:
   - `DB_POOL_MAX_CONNECTIONS = 5`: Limits concurrent connections per serverless instance to prevent overwhelming Neon's pooler under burst load.
   - `DB_POOL_IDLE_TIMEOUT_MS = 10_000`: Closes idle sockets quickly (10s) because serverless isolates freeze and idle sockets rot.
@@ -296,9 +297,34 @@ Follow this checklist when processing an account closure request:
 | **Invoice PDFs** | Stored privately in IDrive e2 `bizfolio-prod-files`; **no Object Lock** on the pilot, so a deleted file cannot be recovered | Until deleted |
 
 - The dump is `pg_dump` (Postgres 18, custom format, compressed), checked to contain the `invoices` table, encrypted with gpg AES-256 using `BACKUP_ENCRYPTION_PASSPHRASE`, and uploaded to the private bucket `bizfolio-backups` (`daily/`, `weekly/`). The plain copy never leaves the runner.
+- The backup job checks that `BACKUP_DATABASE_URL_UNPOOLED` connects as `bizfolio_backup` to `neondb`. When changing the credential, verify the Neon project and branch as well as the role and database.
 - **Off until launch**: the workflow only runs when the GitHub variable `BACKUPS_ENABLED` is `true` (checklist 7.11). Once on, a missing secret fails the run instead of skipping silently.
 - **The passphrase is the only key.** It lives in the password manager (PRODUCTION folder) and as a GitHub secret. Without it no backup can be opened.
 - **Statutory retention (8 years, CGST Act s.36)** is a business obligation that this pilot setup does **not** guarantee on its own: keep the GSTR-1 exports and PDFs you file, and revisit Object Lock / longer retention when the plan grows (checklist section 10).
+
+### Practice drill with dummy data
+
+Use a private, disposable Neon test project with two branches. The source should have the app schema and dummy records. Create an empty `restore_check` database in the destination branch and leave the source idle from the start of the dump through the comparison. Use the direct hostnames shown for those two branches and verify the project, branch and database in Neon before connecting.
+
+1. In a Bash shell with the PostgreSQL 18 client and GnuPG, create a private workspace. Replace the host and role placeholders with the disposable branch values. Each PostgreSQL command prompts for that branch's password. Enter a separate test passphrase when GnuPG prompts.
+
+   ```bash
+   umask 077
+   drill_dir=$(mktemp -d) || exit 1
+   export PGSSLMODE=require
+
+   pg_dump -W --host='<test-source-direct-host>' --username='<test-source-role>' \
+     --dbname=neondb --format=custom --no-owner --no-acl --file="$drill_dir/source.dump" &&
+     gpg --symmetric --cipher-algo AES256 --output "$drill_dir/test.dump.gpg" "$drill_dir/source.dump" &&
+     gpg --decrypt --output "$drill_dir/restore.dump" "$drill_dir/test.dump.gpg" &&
+     cmp "$drill_dir/source.dump" "$drill_dir/restore.dump" &&
+     pg_restore -W --host='<test-restore-direct-host>' --username='<test-restore-role>' \
+       --dbname=restore_check --exit-on-error --no-owner --no-acl "$drill_dir/restore.dump"
+   ```
+
+2. Require a successful exit from the entire command chain. If a restore attempt leaves a partial database, start the next attempt with a fresh empty test destination.
+3. Run the SQL checks in [restore step 4](#restore-drill-every-3-months-never-over-production) against both the idle source and the restored database. Compare the counts and invoice numbering. Use the idle test source as the reference for this drill. The encrypted archive stays in the private workspace, so there is no bucket download.
+4. Record the comparison result. Delete the three dummy archive files and their temporary directory, then remove the two disposable branches when they are no longer needed.
 
 ### Restore (drill every 3 months, never over production)
 1. Download the newest file: `aws s3 cp --endpoint-url <BACKUP_S3_ENDPOINT> s3://bizfolio-backups/daily/<file>.dump.gpg .`
@@ -357,8 +383,10 @@ For a real incident (both paths: Neon 6-hour restore **and** restore from a dump
    - Render `DATABASE_URL` → the recovered database's **pooled** URL (the app);
    - if the recovered database is a **new branch**: Render `NEON_AUTH_BASE_URL` → that branch's **Auth URL** (each Neon branch has its own sign-in service), and add the Render address to that branch's trusted domains. An in-place restore keeps the same Auth URL.
    - In the active Neon Auth branch, verify **Revoke sessions on password reset** and the trusted Render origin before resuming.
-   - GitHub secret `DATABASE_URL_UNPOOLED` → its **direct** URL (otherwise the nightly backup and the migration workflow keep using the old one);
-   - run the backup workflow once by hand and check a new file appears.
+   - GitHub → Settings → Secrets and variables → Actions → repository secret `BACKUP_DATABASE_URL_UNPOOLED`. Set it to the recovered branch's **direct** URL for the read-only `bizfolio_backup` role on `neondb`. Verify the role, database and permissions on the recovered branch before updating the secret.
+   - GitHub → Settings → Environments → `production-migrations` → environment secret `PRODUCTION_MIGRATION_DATABASE_URL`. Set it to the recovered branch's **direct** URL for the separate schema migration role. Keep the `main` branch restriction and reviewer approval in place. Updating the secret does not run a migration.
+   - Verify both direct URLs target the same recovered Neon project, branch and database selected for the app. Keep the values in the password manager and the appropriate secret settings.
+   - Run **Nightly database backup** once by hand. Check that the run is green and that a new encrypted archive appears in the private backup bucket.
 6. **Validate and re-enter changes with access restricted.** Before resuming, use [Render inbound IP rules](https://render.com/docs/inbound-ip-rules) to admit only the operator and any pilot owners helping with recovery. If the current plan lacks those rules, keep the public service suspended until the team can enforce an equivalent restriction on all public entry points, including the `onrender.com` hostname. With the restriction in place, resume and verify that a connection from outside the allowlist is blocked. Keep automated jobs paused.
    - With an account and inbox you control, sign in in one browser and request and complete a password reset in another. Confirm the link opens the recovered Render service, the old password fails, and the new password works. Confirm the earlier session needs sign-in again once the app's cache expires (allow up to five minutes).
    - If any check fails, suspend the service immediately. Preserve the database used during the smoke test and reconcile any writes since resuming before attempting another restore.
