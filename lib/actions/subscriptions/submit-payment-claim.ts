@@ -188,9 +188,11 @@ export const submitPaymentClaim = createAuthenticatedAction(
       });
     } catch (err: unknown) {
       if (screenshotKey) {
-        deleteFileFromStorage(screenshotKey).catch((cleanupErr: unknown) => {
+        try {
+          await deleteFileFromStorage(screenshotKey);
+        } catch (cleanupErr: unknown) {
           logError('submit-payment-claim', cleanupErr, { stage: 'orphan-screenshot-cleanup' });
-        });
+        }
       }
       if (err instanceof ActionError) throw err;
       const failure = classifyClaimInsertError(err);

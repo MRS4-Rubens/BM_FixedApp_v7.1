@@ -24,6 +24,8 @@ const state = vi.hoisted(() => {
     } as { id: string; email: string; emailVerified: boolean } | null,
     sendSpy: vi.fn<(payload: { from: string; to: string[]; subject: string; react: { props: Record<string, unknown> } }) => Promise<{ id: string }>>().mockResolvedValue({ id: 'mock-email-id' }),
     signerSpy: vi.fn<(key: string, exp?: number, opts?: { forceDownload?: boolean }) => Promise<string>>().mockResolvedValue('https://mock-storage.test/signed-download'),
+    uploadSpy: vi.fn<(key: string) => Promise<void>>().mockResolvedValue(undefined),
+    deleteSpy: vi.fn<(key: string) => Promise<void>>().mockResolvedValue(undefined),
     logErrorSpy: vi.fn<(scope: string, err: unknown, meta?: Record<string, unknown>) => void>(),
     // Launch 3.8 follow-up: billing inbox + admin list are switchable per test.
     billingEmail: undefined as string | undefined,
@@ -73,8 +75,8 @@ vi.mock('@/lib/actions/_shared/logger', () => ({
 }));
 
 vi.mock('@/lib/storage/idrive', () => ({
-  uploadFileToStorage: async () => undefined,
-  deleteFileFromStorage: async () => undefined,
+  uploadFileToStorage: (key: string) => state.uploadSpy(key),
+  deleteFileFromStorage: (key: string) => state.deleteSpy(key),
   getSignedDownloadUrl: (...args: [string, number?, { forceDownload?: boolean }?]) => state.signerSpy(...args),
 }));
 
@@ -101,6 +103,7 @@ import { getClaimScreenshotUrl } from '@/lib/actions/subscriptions/get-claim-scr
 import { getPendingRequests } from '@/lib/actions/subscriptions/get-pending-requests';
 import { getBusinessSubscriptions } from '@/lib/actions/subscriptions/get-business-subscriptions';
 import { submitPaymentClaim } from '@/lib/actions/subscriptions/submit-payment-claim';
+import { ActionError } from '@/lib/actions/_shared/errors';
 
 const DRIZZLE_DIR = join(process.cwd(), 'drizzle');
 
@@ -363,6 +366,7 @@ describe('SEC-003: Claim screenshot access integration tests (PGlite)', () => {
     });
 
     expect(claimRes.success).toBe(true);
+    expect(state.deleteSpy).not.toHaveBeenCalled();
 
     // Signer mock must NEVER be called during claim submission
     expect(state.signerSpy).not.toHaveBeenCalled();
@@ -380,6 +384,67 @@ describe('SEC-003: Claim screenshot access integration tests (PGlite)', () => {
     // Default routing: the admins, from the billing sender name.
     expect(emailPayload?.to).toEqual([ADMIN_EMAIL]);
     expect(emailPayload?.from).toBe('Invoice BizFolio Billing <noreply@test.app>');
+  });
+
+  it.each([false, true])('awaits screenshot cleanup after a failed claim write (delete fails: %s)', async (deleteFails) => {
+    state.userId = testUserId;
+    state.businessId = testBusinessId;
+    state.sessionUser = { id: testUserId, email: 'tenantA@test.dev', emailVerified: true };
+    await pg.query('DELETE FROM subscription_requests WHERE business_id = $1 AND status = $2;', [testBusinessId, 'pending']);
+
+    const writeFailure = new ActionError('Dummy claim already pending.', { code: 'PENDING_CLAIM_EXISTS' });
+    const transaction = vi.spyOn(state.db as { transaction: () => Promise<unknown> }, 'transaction')
+      .mockRejectedValueOnce(writeFailure);
+    const deleteStarted = Promise.withResolvers<string>();
+    const pendingDelete = Promise.withResolvers<void>();
+    const cleanupFailure = new Error('Dummy storage deletion failed.');
+    state.deleteSpy.mockImplementationOnce((key) => {
+      deleteStarted.resolve(key);
+      return pendingDelete.promise;
+    });
+
+    let finished = false;
+    const claim = submitPaymentClaim({
+      plan_name: 'essentials',
+      billing_cycle: 'monthly',
+      payment_method: 'upi_qr',
+      payment_reference: 'UTR-DUMMY-CLEANUP-02',
+      screenshot_base64: VALID_PNG_BASE64,
+    }).then((result) => {
+      finished = true;
+      return result;
+    });
+
+    try {
+      const first = await Promise.race([
+        deleteStarted.promise.then((key) => ({ key })),
+        claim.then((result) => ({ result })),
+      ]);
+      expect(first).toEqual({ key: state.uploadSpy.mock.calls[0]?.[0] });
+      expect(state.deleteSpy).toHaveBeenCalledExactlyOnceWith(state.uploadSpy.mock.calls[0]?.[0]);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(finished).toBe(false);
+    } finally {
+      if (deleteFails && state.deleteSpy.mock.calls.length > 0) pendingDelete.reject(cleanupFailure);
+      else pendingDelete.resolve();
+      await claim;
+      transaction.mockRestore();
+    }
+
+    expect(await claim).toMatchObject({
+      success: false,
+      error: { code: 'PENDING_CLAIM_EXISTS', message: writeFailure.message },
+    });
+    if (deleteFails) {
+      expect(state.logErrorSpy).toHaveBeenCalledWith('submit-payment-claim', cleanupFailure, {
+        stage: 'orphan-screenshot-cleanup',
+      });
+    } else {
+      expect(state.logErrorSpy).not.toHaveBeenCalledWith('submit-payment-claim', expect.anything(), {
+        stage: 'orphan-screenshot-cleanup',
+      });
+    }
+    expect(state.sendSpy).not.toHaveBeenCalled();
   });
 
   it('7. with BILLING_EMAIL set and NO admin e-mails, the payment-claim notice still goes to the billing inbox', async () => {
