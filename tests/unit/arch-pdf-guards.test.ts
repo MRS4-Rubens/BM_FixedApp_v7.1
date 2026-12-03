@@ -69,12 +69,18 @@ describe('ARCH-PDF Architectural Guards', () => {
     expect(violations).toEqual([]);
   });
 
-  it('Guard 3: CSP is global with a reporting exception for the reset route', () => {
-    const rules = buildSecurityHeaderRules({ isProduction: true });
+  it('Guard 3: CSP is global with no browser reporting destination', () => {
+    const rules = buildSecurityHeaderRules({
+      isProduction: true,
+      sentryDsn: 'https://pubkey@sentry.example.invalid/1234',
+    });
     const cspRules = rules.filter((rule) =>
       rule.headers.some(({ key }) => /^Content-Security-Policy(?:-Report-Only)?$/i.test(key)),
     );
-    expect(cspRules.map(({ source }) => source)).toEqual(['/:path*', '/reset-password']);
+    expect(cspRules.map(({ source }) => source)).toEqual(['/:path*']);
+    for (const { value } of cspRules[0].headers) {
+      expect(value).not.toMatch(/\breport-(?:uri|to)\b/);
+    }
   });
 
   it('Guard 4: The 5 print components do not contain "use client"', () => {
