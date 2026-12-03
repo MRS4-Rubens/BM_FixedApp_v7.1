@@ -302,6 +302,30 @@ Follow this checklist when processing an account closure request:
 - **The passphrase is the only key.** It lives in the password manager (PRODUCTION folder) and as a GitHub secret. Without it no backup can be opened.
 - **Statutory retention (8 years, CGST Act s.36)** is a business obligation that this pilot setup does **not** guarantee on its own: keep the GSTR-1 exports and PDFs you file, and revisit Object Lock / longer retention when the plan grows (checklist section 10).
 
+### Practice drill with dummy data
+
+Use a private, disposable Neon test project with two branches. The source should have the app schema and dummy records. Create an empty `restore_check` database in the destination branch and leave the source idle from the start of the dump through the comparison. Use the direct hostnames shown for those two branches and verify the project, branch and database in Neon before connecting.
+
+1. In a Bash shell with the PostgreSQL 18 client and GnuPG, create a private workspace. Replace the host and role placeholders with the disposable branch values. Each PostgreSQL command prompts for that branch's password. Enter a separate test passphrase when GnuPG prompts.
+
+   ```bash
+   umask 077
+   drill_dir=$(mktemp -d) || exit 1
+   export PGSSLMODE=require
+
+   pg_dump -W --host='<test-source-direct-host>' --username='<test-source-role>' \
+     --dbname=neondb --format=custom --no-owner --no-acl --file="$drill_dir/source.dump" &&
+     gpg --symmetric --cipher-algo AES256 --output "$drill_dir/test.dump.gpg" "$drill_dir/source.dump" &&
+     gpg --decrypt --output "$drill_dir/restore.dump" "$drill_dir/test.dump.gpg" &&
+     cmp "$drill_dir/source.dump" "$drill_dir/restore.dump" &&
+     pg_restore -W --host='<test-restore-direct-host>' --username='<test-restore-role>' \
+       --dbname=restore_check --exit-on-error --no-owner --no-acl "$drill_dir/restore.dump"
+   ```
+
+2. Require a successful exit from the entire command chain. If a restore attempt leaves a partial database, start the next attempt with a fresh empty test destination.
+3. Run the SQL checks in [restore step 4](#restore-drill-every-3-months-never-over-production) against both the idle source and the restored database. Compare the counts and invoice numbering. Use the idle test source as the reference for this drill. The encrypted archive stays in the private workspace, so there is no bucket download.
+4. Record the comparison result. Delete the three dummy archive files and their temporary directory, then remove the two disposable branches when they are no longer needed.
+
 ### Restore (drill every 3 months, never over production)
 1. Download the newest file: `aws s3 cp --endpoint-url <BACKUP_S3_ENDPOINT> s3://bizfolio-backups/daily/<file>.dump.gpg .`
 2. Decrypt in a terminal: `gpg --pinentry-mode loopback --decrypt --output db.dump <file>.dump.gpg`. It asks for the passphrase (do **not** add `--batch`: batch mode never asks, so decryption would fail).
