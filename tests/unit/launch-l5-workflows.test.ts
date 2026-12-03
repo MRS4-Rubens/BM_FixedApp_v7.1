@@ -124,19 +124,20 @@ describe('LAUNCH-L5 nightly backup workflow', () => {
   });
 
   it.each([
-    ['command failed after a page', [page([backupKey('weekly', 1)], 'next'), new Error('list failed')]],
-    ['truncated page omitted a token', [{ KeyCount: 0, IsTruncated: true }]],
-    ['response count did not match', [{ ...page([backupKey('weekly', 1)]), KeyCount: 2 }]],
-    ['repeated continuation token', [page([backupKey('weekly', 1)], 'next'), page([backupKey('weekly', 2)], 'next')]],
-    ['partial JSON', ['{"Contents":[']],
-    ['unexpected prefix', [page([backupKey('daily', 1)])]],
-  ])('fails before any deletion when the weekly inventory is incomplete (%s)', (_case, weeklyPages) => {
+    ['command failed after a page', [page([backupKey('weekly', 1)], 'next'), new Error('list failed')], 3],
+    ['truncated page omitted a token', [{ ...page([backupKey('weekly', 1)]), IsTruncated: true }], 2],
+    ['response count did not match', [{ ...page([backupKey('weekly', 1)]), KeyCount: 2 }], 2],
+    ['repeated continuation token', [page([backupKey('weekly', 1)], 'next'), page([backupKey('weekly', 2)], 'next')], 3],
+    ['partial JSON', ['{"Contents":['], 2],
+    ['unexpected prefix', [page([backupKey('daily', 1)])], 2],
+  ])('fails before any deletion when the weekly inventory is incomplete (%s)', (_case, weeklyPages, expectedListings) => {
     const result = runPrune({
       'daily/': [page(Array.from({ length: 8 }, (_, i) => backupKey('daily', i + 1)))],
       'weekly/': weeklyPages,
     });
     expect(result.exitCode).toBe(1);
     expect(result.removed).toEqual([]);
+    expect(result.listings).toHaveLength(expectedListings);
     expect(result.errors).toEqual(['::error::Backup inventory failed for weekly. No backups were removed.']);
   });
 });
