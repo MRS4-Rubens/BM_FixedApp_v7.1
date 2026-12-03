@@ -69,7 +69,7 @@ export default async function globalSetup(): Promise<void> {
         const alert = page.getByRole('dialog').getByRole('alert');
         const outcomes = [
           page.getByRole('heading', { name: 'Confirm your e-mail' }).waitFor({ timeout: 45_000 }),
-          page.waitForURL(signedInUrl, { timeout: 45_000 }),
+          waitForAppUrl(page, signedInUrl, 45_000),
           alert.waitFor({ timeout: 45_000 }),
         ];
         try {
