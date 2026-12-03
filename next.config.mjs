@@ -10,8 +10,10 @@ const nextConfig = {
   env: { NEXT_PUBLIC_SENTRY_RELEASE: releaseName },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   logging: {
-    // Reset callbacks can carry a live credential in the URL.
-    incomingRequests: { ignore: [/^\/(?:api\/auth\/)?reset-password(?:[/?]|$)/] },
+    // Reset callbacks and invitation requests can carry a credential in the URL.
+    incomingRequests: {
+      ignore: [/^\/(?:api\/auth\/)?reset-password(?:[/?]|$)/, /^\/invite(?:[/?]|$)/],
+    },
   },
   experimental: {
     serverActions: {

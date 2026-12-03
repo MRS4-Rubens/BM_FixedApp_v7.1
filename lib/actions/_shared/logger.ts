@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
-import { scrubString, scrubValue } from '@/lib/observability/sentry-redaction';
+import { scrubInviteTokens, scrubString, scrubValue } from '@/lib/observability/sentry-redaction';
 import { currentRequestId } from '@/lib/observability/request-context';
 
 interface CauseSummary {
@@ -23,9 +23,9 @@ function summariseCauses(error: unknown): CauseSummary[] {
     }
     const code: unknown = (current as Error & { code?: unknown }).code;
     out.push({
-      name: current.name,
+      name: scrubString(current.name),
       message: scrubString(current.message),
-      ...(typeof code === 'string' || typeof code === 'number' ? { code: String(code) } : {}),
+      ...(typeof code === 'string' || typeof code === 'number' ? { code: scrubString(String(code)) } : {}),
     });
     current = current.cause;
   }
@@ -42,12 +42,14 @@ function buildLogLine(
 ): string {
   const timestamp = new Date().toISOString();
   const requestId = currentRequestId();
+  const safeRequestId = requestId === undefined ? undefined : scrubInviteTokens(requestId);
+  const safeScope = scrubInviteTokens(scope);
   try {
     return JSON.stringify({
       timestamp,
       level,
-      scope,
-      requestId,
+      scope: safeScope,
+      requestId: safeRequestId,
       message: scrubString(message),
       stack: stack ? scrubString(stack) : undefined,
       cause: cause && cause.length > 0 ? cause : undefined,
@@ -57,8 +59,8 @@ function buildLogLine(
     return JSON.stringify({
       timestamp,
       level,
-      scope,
-      requestId,
+      scope: safeScope,
+      requestId: safeRequestId,
       message: '[log serialisation failed]',
     });
   }
@@ -75,16 +77,16 @@ export function logError(scope: string, error: unknown, meta?: Record<string, un
     Sentry.addBreadcrumb({
       category: 'expected-error',
       level: 'info',
-      message: scope,
-      data: { code: typeof meta.code === 'string' ? meta.code : undefined },
+      message: scrubInviteTokens(scope),
+      data: { code: typeof meta.code === 'string' ? scrubInviteTokens(meta.code) : undefined },
     });
     return;
   }
 
   const requestId = currentRequestId();
   const tags: Record<string, string> = {
-    scope,
-    ...(requestId ? { request_id: requestId } : {}),
+    scope: scrubInviteTokens(scope),
+    ...(requestId ? { request_id: scrubInviteTokens(requestId) } : {}),
   };
 
   if (error instanceof Error) {
@@ -107,7 +109,7 @@ export function logWarn(scope: string, message: string, meta?: Record<string, un
   Sentry.addBreadcrumb({
     category: 'warning',
     level: 'warning',
-    message: `${scope}: ${scrubString(message)}`,
-    ...(requestId ? { data: { requestId } } : {}),
+    message: `${scrubInviteTokens(scope)}: ${scrubString(message)}`,
+    ...(requestId ? { data: { requestId: scrubInviteTokens(requestId) } } : {}),
   });
 }

@@ -25,11 +25,6 @@ export declare const CSP_MODE: 'report-only' | 'enforce';
 
 export declare function parseSentryDsn(dsn: string | undefined): ParsedSentryDsn | null;
 
-export declare function buildSentryCspReportUri(
-  dsn: string | undefined,
-  environment: string
-): string | null;
-
 export declare function parseStorageOrigins(endpoint: string | undefined): string[];
 
 

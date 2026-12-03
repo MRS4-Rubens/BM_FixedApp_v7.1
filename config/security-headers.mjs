@@ -36,19 +36,6 @@ export function parseSentryDsn(dsn) {
 }
 
 /**
- * Sentry "security" ingestion endpoint for CSP reports (derived from the public DSN).
- * @param {string | undefined} dsn
- * @param {string} environment
- * @returns {string | null}
- */
-export function buildSentryCspReportUri(dsn, environment) {
-  const parsed = parseSentryDsn(dsn);
-  if (parsed === null) return null;
-  const query = new URLSearchParams({ sentry_key: parsed.publicKey, sentry_environment: environment });
-  return `${parsed.origin}${parsed.pathPrefix}/api/${parsed.projectId}/security/?${query.toString()}`;
-}
-
-/**
  * Origins from which signed storage URLs (admin proof images) are served: path-style host and virtual-hosted-style subdomains.
  * @param {string | undefined} endpoint
  * @returns {string[]}
@@ -80,11 +67,8 @@ function buildEnforcedCspBaseline() {
   ]);
 }
 
-/** Full application policy (report-only for now). @param {SecurityHeaderOptions} options @param {boolean} reportViolations */
-export function buildAppCspPolicy(options, reportViolations = true) {
-  const reportUri = options.isProduction && reportViolations
-    ? buildSentryCspReportUri(options.sentryDsn, 'production')
-    : null;
+/** Full application policy (report-only for now). @param {SecurityHeaderOptions} options */
+export function buildAppCspPolicy(options) {
   const sentry = parseSentryDsn(options.sentryDsn);
   const storageOrigins = parseStorageOrigins(options.storageEndpoint);
   /** @type {(readonly [string, readonly string[]])[]} */
@@ -107,7 +91,8 @@ export function buildAppCspPolicy(options, reportViolations = true) {
     ['form-action', ["'self'"]],
     ['frame-ancestors', ["'none'"]],
   ];
-  if (reportUri !== null) directives.push(['report-uri', [reportUri]]);
+  // Native CSP reports can include a credential-bearing URL and bypass telemetry scrubbing.
+  // A soft navigation may keep the previous document's policy, so omit reporting on every route.
   return serialize(directives);
 }
 
@@ -121,11 +106,11 @@ function baseHeaders(options) {
   ];
 }
 
-/** @param {string} fullPolicy @param {'report-only' | 'enforce'} mode @param {boolean} includeBaseline @returns {HeaderEntry[]} */
-function cspHeaders(fullPolicy, mode, includeBaseline) {
+/** @param {string} fullPolicy @param {'report-only' | 'enforce'} mode @returns {HeaderEntry[]} */
+function cspHeaders(fullPolicy, mode) {
   if (mode === 'enforce') return [{ key: 'Content-Security-Policy', value: fullPolicy }];
   return [
-    ...(includeBaseline ? [{ key: 'Content-Security-Policy', value: buildEnforcedCspBaseline() }] : []),
+    { key: 'Content-Security-Policy', value: buildEnforcedCspBaseline() },
     { key: 'Content-Security-Policy-Report-Only', value: fullPolicy },
   ];
 }
@@ -143,18 +128,16 @@ export function buildSecurityHeaderRules(options, mode = CSP_MODE) {
       headers: [
         ...baseHeaders(options),
         { key: 'X-Frame-Options', value: 'DENY' },
-        ...cspHeaders(buildAppCspPolicy(options), mode, true),
+        ...cspHeaders(buildAppCspPolicy(options), mode),
       ],
     },
-    {
-      source: '/reset-password',
+    ...['/reset-password', '/invite/:path*'].map((source) => ({
+      source,
       headers: [
         { key: 'Referrer-Policy', value: 'no-referrer' },
         { key: 'Cache-Control', value: 'private, no-store' },
-        // A browser CSP report can include the reset URL and its token.
-        ...cspHeaders(buildAppCspPolicy(options, false), mode, true),
       ],
-    },
+    })),
   ];
 }
 

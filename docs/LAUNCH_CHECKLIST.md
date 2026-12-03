@@ -293,7 +293,7 @@ Render is on "During testing" values. Finalizing invoices and recording payments
 - [ ] **Uptime:** both monitors green; a test alert reaches your Gmail
 - [ ] **Backup drill:** follow the [practice drill with dummy data](DEPLOYMENT.md#practice-drill-with-dummy-data). Dump and encrypt the disposable source locally, restore into its own empty test database, compare the counts and invoice numbering, then remove the temporary files and test branches. Keep the production GitHub backup settings and bucket in place.
 - [ ] **Sentry:** a test error arrives with environment `test`
-- [ ] **CSP reports (SEC-03 part 2):** Sentry → Issues filtered to CSP / security reports: **one week with no unexpected violation** on TEST. Only then switch `CSP_MODE` to `'enforce'` (`config/security-headers.mjs`) in its own PR
+- [ ] **CSP (SEC-03 part 2):** Exercise the intended flows with dummy data in an isolated test environment and check browser developer tools for unexpected CSP violations. Once the flows pass, switch `CSP_MODE` to `'enforce'` (`config/security-headers.mjs`) in its own PR.
 - [ ] **Real iPhone (UX-01):** Safari on an iPhone → new invoice, customer and settings forms → tapping a small input does **not** zoom the page
 - [ ] **robots.txt** says disallow all (expected on Render)
 - [ ] **CI:** open a small PR → CI checks + browser tests pass on GitHub

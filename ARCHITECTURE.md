@@ -468,12 +468,12 @@ To prevent duplicate or gapped statutory sequence numbers (CGST Rule 46/53), rac
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | Global (all routes) | Disables unused browser sensor/device APIs. |
 | `X-Frame-Options` | `DENY` | Global (all routes) | Prevents clickjacking across the app. |
 | `Content-Security-Policy` | `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` | Global (all routes) | Enforced baseline for framing, base URI, and plugin restrictions. |
-| `Content-Security-Policy-Report-Only` | Full application policy | Global (all routes) | Collects CSP violation reports in Sentry without breaking user flows. |
+| `Content-Security-Policy-Report-Only` | Full application policy | Global (all routes) | Shows violations in browser developer tools without blocking user flows. |
 
 ### 2. Two CSP Layers
 
 1. **Enforced Baseline**: `frame-ancestors 'none'; base-uri 'self'; object-src 'none'`. Safe to enforce immediately across all application pages as no legitimate page is framed or uses `<base>`/plugins. Combined with `X-Frame-Options: DENY`, this reliably prevents clickjacking even in legacy browsers that ignore `frame-ancestors` in report-only mode.
-2. **Full Policy as Report-Only (`Content-Security-Policy-Report-Only`)**: Covers scripts, styles, fonts, images, and network connections. Violations are dispatched to Sentry's security reporting endpoint derived dynamically from `NEXT_PUBLIC_SENTRY_DSN`. Controlled by a single constant `CSP_MODE = 'report-only' | 'enforce'` in `config/security-headers.mjs`.
+2. **Full Policy as Report-Only (`Content-Security-Policy-Report-Only`)** covers scripts, styles, fonts, images, and network connections. The app omits CSP reporting destinations because browser-generated reports can include credential-bearing URLs and bypass SDK scrubbing. `CSP_MODE` in `config/security-headers.mjs` controls whether the full policy is enforced.
 
 ### 3. Allow-List Debt
 
@@ -484,10 +484,10 @@ The current policy contains documented debt that should be retired before full e
 
 ### 4. Rollout Plan
 
-1. **Step 1 (Current)**: Ship Report-Only (`CSP_MODE = 'report-only'`) with Sentry CSP report endpoint.
-2. **Step 2**: Monitor Sentry CSP/Security Headers issue stream for at least 7 days across production traffic.
+1. **Step 1 (Current)**: Keep the full policy in Report-Only mode (`CSP_MODE = 'report-only'`).
+2. **Step 2**: Exercise the app in an isolated test environment and review CSP violations in the browser console with dummy data.
 3. **Step 3**: Resolve allow-list debts (`api.qrserver.com` retired in SEC-03; still to do: self-host print template fonts).
-4. **Step 4**: Flip `CSP_MODE` to `'enforce'` in a single dedicated pull request once the report log is clean.
+4. **Step 4**: Flip `CSP_MODE` to `'enforce'` in a dedicated pull request after the isolated browser checks show that the intended flows work.
 5. **Step 5**: Introduce per-request cryptographically secure nonces in `proxy.ts` to retire `'unsafe-inline'` for scripts.
 
 ### 6. HSTS Notes

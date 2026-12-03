@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { resolveSentryRuntimeConfig } from './lib/observability/sentry-config';
-import { scrubSentryEvent } from './lib/observability/sentry-redaction';
+import { sentryRedactionHooks } from './lib/observability/sentry-redaction';
 
 const config = resolveSentryRuntimeConfig(
   {
@@ -22,8 +22,7 @@ if (config.enabled && Sentry.getClient() === undefined) {
     release: config.release,
     tracesSampleRate: config.tracesSampleRate,
     sendDefaultPii: false,
-    beforeSend: (event) => scrubSentryEvent(event),
-    beforeSendTransaction: (event) => scrubSentryEvent(event),
+    ...sentryRedactionHooks,
   });
 }
 

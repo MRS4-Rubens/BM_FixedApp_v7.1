@@ -121,7 +121,7 @@ Environment variables are validated centrally and lazily via `lib/env.ts`, split
 | `ADMIN_BANK_ACC_NO` | Ops: Payments | No | **Yes** (Checkout) | Platform collection bank account number (9 to 18 digits). | `/checkout` fails closed (`status: 'unavailable'`) if missing or placeholder. |
 | `ADMIN_BANK_IFSC` | Ops: Payments | No | **Yes** (Checkout) | Platform collection bank IFSC code (e.g. `SBIN0000000`). | `/checkout` fails closed (`status: 'unavailable'`) if missing or placeholder. |
 | `SENTRY_DSN` | Ops: Monitoring | No | Recommended | Private Sentry DSN for server-side error capturing (Node.js and Edge runtimes). | Server Sentry initialization skipped; server errors unmonitored. |
-| `NEXT_PUBLIC_SENTRY_DSN` | Ops: Monitoring | Yes | Recommended | Public Sentry DSN for browser-side error reporting and CSP report-uri endpoint. | Browser Sentry initialization skipped; client errors unmonitored. |
+| `NEXT_PUBLIC_SENTRY_DSN` | Ops: Monitoring | Yes | Recommended | Public Sentry DSN for scrubbed browser telemetry. | Browser Sentry initialization skipped; client errors unmonitored. |
 | `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | Ops: Monitoring | Yes | Recommended | Sentry environment name (`test` during go-live testing, `production` after the switch). Read at build time. | Falls back to `VERCEL_ENV`, then `NODE_ENV`. |
 | `SENTRY_AUTH_TOKEN` | Build: Sentry | No | **Yes** (Build) | Sentry authentication token for uploading source maps during production builds. | Build issues a console warning; source maps are not uploaded to Sentry. |
 | `SENTRY_ORG` | Build: Sentry | No | **Yes** (Build) | Sentry organization slug used by `withSentryConfig` in `next.config.mjs`. | Build issues a console warning; source maps are not uploaded to Sentry. |

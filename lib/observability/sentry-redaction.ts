@@ -22,6 +22,16 @@ const BEARER_PATTERN = /\bBearer\s+[^\s"']+/g;
 const URL_QUERY_SECRET_PATTERN =
   /([?&](?:token|sig|signature|key|secret|code|x-amz-signature|x-amz-credential)=)[^&#\s"']+/gi;
 
+// Invites use 43 base64url characters. Match escaped URL paths as well as bare
+// tokens that can appear in captured action arguments and provider messages.
+const INVITE_PATH_TOKEN_PATTERN =
+  /((?:\\?\/|%(?:25)*2f)invite(?:\\?\/|%(?:25)*2f))(?:[A-Za-z0-9_-]|%(?!(?:25)*(?:2f|3f|23))[0-9a-f]{2})+/gi;
+const BARE_INVITE_TOKEN_PATTERN = /(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g;
+
+export function scrubInviteTokens(value: string): string {
+  return value.replace(INVITE_PATH_TOKEN_PATTERN, '$1' + REDACTED).replace(BARE_INVITE_TOKEN_PATTERN, REDACTED);
+}
+
 // d) Email addresses
 const EMAIL_PATTERN = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
@@ -58,7 +68,7 @@ export function isSensitiveKey(key: string): boolean {
 }
 
 export function scrubString(value: string): string {
-  let result = value;
+  let result = scrubInviteTokens(value);
   result = result.replace(DRIZZLE_PARAMS_PATTERN, '$1[redacted]');
   result = result.replace(POSTGRES_KEY_DETAIL_PATTERN, '$1[redacted]$2');
   result = result.replace(BEARER_PATTERN, `Bearer ${REDACTED}`);
@@ -105,7 +115,7 @@ export function scrubValue(
 
   if (value instanceof Error) {
     return {
-      name: value.name,
+      name: scrubString(value.name),
       message: scrubString(value.message),
     };
   }
@@ -131,10 +141,11 @@ export function scrubValue(
       const result: Record<string, unknown> = {};
       for (const key of Object.keys(value)) {
         const propValue = value[key];
+        const safeKey = scrubInviteTokens(key);
         if (isSensitiveKey(key)) {
-          result[key] = propValue !== null && propValue !== undefined ? REDACTED : propValue;
+          result[safeKey] = propValue !== null && propValue !== undefined ? REDACTED : propValue;
         } else {
-          result[key] = scrubValue(propValue, seen, depth + 1);
+          result[safeKey] = scrubValue(propValue, seen, depth + 1);
         }
       }
       return result;
@@ -145,6 +156,14 @@ export function scrubValue(
 
   return value;
 }
+
+export const sentryRedactionHooks = {
+  beforeBreadcrumb: scrubSentryEvent,
+  beforeSend: scrubSentryEvent,
+  beforeSendTransaction: scrubSentryEvent,
+  beforeSendLog: scrubSentryEvent,
+  beforeSendMetric: scrubSentryEvent,
+};
 
 export function scrubSentryEvent<E extends object>(event: E): E | null {
   try {
