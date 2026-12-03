@@ -4,28 +4,27 @@
  * Runs database migrations against the isolated staging database branch.
  * Enforces strict safety assertions:
  *   - E2E_CONFIRM_STAGING must equal 'yes-this-is-not-production'
- *   - Target database must not be production
+ *   - The direct URL must identify the approved staging database
  *
  * Executed via:
  *   pnpm e2e:migrate-staging
  */
 
 import { execSync } from 'node:child_process';
-import { assertSafeTarget, loadE2eEnv } from '../../e2e/support/env';
+import { getStagingMigrationUrl, loadE2eEnv } from '../../e2e/support/env';
 
 function runStagingMigration(): void {
   console.log('[migrate-staging] Loading environment and performing safety checks...');
 
-  const env = loadE2eEnv(process.env);
-  assertSafeTarget(env);
+  const databaseUrl = getStagingMigrationUrl(loadE2eEnv(process.env));
 
-  console.log('[migrate-staging] Safety checks passed. Target database is verified as isolated staging.');
+  console.log('[migrate-staging] Safety checks passed. The direct URL matches the configured staging target.');
   console.log('[migrate-staging] Running drizzle-kit migrate...');
 
   const migrationEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    DATABASE_URL_UNPOOLED: env.E2E_STAGING_DATABASE_URL_UNPOOLED,
-    DATABASE_URL: env.E2E_STAGING_DATABASE_URL_UNPOOLED,
+    DATABASE_URL_UNPOOLED: databaseUrl,
+    DATABASE_URL: databaseUrl,
   };
 
   try {

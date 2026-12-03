@@ -18,9 +18,11 @@ import {
   parseDateToIstParts,
 } from '@/e2e/support/financial-year';
 import {
+  assertIsolatedE2eTarget,
   assertSafeTarget,
   e2eEnvSchema,
   E2eSafetyError,
+  getStagingMigrationUrl,
   type E2eEnv,
 } from '@/e2e/support/env';
 import { diffAgainstBaseline } from '@/e2e/support/a11y-baseline';
@@ -212,6 +214,94 @@ describe('e2e support helpers', () => {
           E2E_DATABASE_URL: 'postgresql://usr:pwd@ep-unknown.aws.neon.tech/neondb',
         }),
       ).toThrow(E2eSafetyError);
+    });
+
+    describe('staging migration URL', () => {
+      const directUrl = 'postgresql://dummy:dummy@ep-staging.example.test/neondb?sslmode=require&channel_binding=require';
+      const pooledUrl = 'postgresql://dummy:dummy@ep-staging-pooler.example.test/neondb?sslmode=require';
+      const migrationConfig = {
+        ...validConfig,
+        E2E_DATABASE_URL: pooledUrl,
+        E2E_STAGING_DATABASE_URL_UNPOOLED: directUrl,
+        E2E_DB_HOST_ALLOWLIST: 'ep-staging-pooler.example.test, ep-staging.example.test, ep-other.example.test',
+        E2E_FORBIDDEN_DB_HOSTS: 'ep-prod.example.test',
+      };
+
+      it('uses the checked direct URL with an explicit port, preserving normal Neon connection options', () => {
+        expect(getStagingMigrationUrl(migrationConfig))
+          .toBe(directUrl.replace('example.test/', 'example.test:5432/'));
+      });
+
+      it.each([undefined, '', '   '])('requires a nonblank direct URL (%j)', (url) => {
+        expect(() => getStagingMigrationUrl({ ...migrationConfig, E2E_STAGING_DATABASE_URL_UNPOOLED: url }))
+          .toThrow('E2E_STAGING_DATABASE_URL_UNPOOLED is required');
+      });
+
+      it.each([
+        ['malformed URL', 'not-a-url'],
+        ['non-PostgreSQL scheme', directUrl.replace('postgresql:', 'https:')],
+        ['production host', directUrl.replace('ep-staging', 'ep-prod')],
+        ['host missing from the allowlist', directUrl.replace('ep-staging', 'ep-unknown')],
+        ['allowlisted pooled host', pooledUrl],
+        ['different allowlisted endpoint', directUrl.replace('ep-staging', 'ep-other')],
+        ['different database', directUrl.replace('/neondb', '/different')],
+        ['missing database', directUrl.replace('/neondb', '/')],
+        ['different port', directUrl.replace('example.test/', 'example.test:6543/')],
+        ['destination override', directUrl + '&host=ep-other.example.test'],
+      ])('rejects a %s', (_description, url) => {
+        expect(() => getStagingMigrationUrl({ ...migrationConfig, E2E_STAGING_DATABASE_URL_UNPOOLED: url }))
+          .toThrow(E2eSafetyError);
+      });
+
+      it('rejects the direct form of a forbidden pooled endpoint', () => {
+        expect(() => getStagingMigrationUrl({
+          ...migrationConfig,
+          E2E_FORBIDDEN_DB_HOSTS: 'ep-staging-pooler.example.test',
+        })).toThrow(E2eSafetyError);
+      });
+    });
+
+    describe('isolated browser workflow target', () => {
+      const dbHost = 'ep-disposable.us-east-1.aws.neon.tech';
+      const directUrl = `postgresql://dummy:dummy@${dbHost}/neondb?sslmode=require`;
+      const pooledUrl = directUrl.replace('ep-disposable.', 'ep-disposable-pooler.');
+      const authUrl = 'https://ep-disposable.neonauth.us-east-1.aws.neon.tech/neondb/auth';
+      const sharedHost = 'ep-shared-pooler.us-east-1.aws.neon.tech';
+      const isolatedEnv = {
+        ...validConfig,
+        E2E_DATABASE_URL: pooledUrl,
+        E2E_STAGING_DATABASE_URL_UNPOOLED: directUrl,
+        E2E_DB_HOST_ALLOWLIST: `${dbHost},${new URL(pooledUrl).hostname}`,
+      };
+
+      it('accepts the matching disposable database and its own Auth endpoint', () => {
+        expect(() => assertIsolatedE2eTarget(isolatedEnv, pooledUrl, authUrl, sharedHost)).not.toThrow();
+      });
+
+      it('rejects reuse of a shared staging host, including its pooled spelling', () => {
+        expect(() => assertIsolatedE2eTarget(isolatedEnv, pooledUrl, authUrl, new URL(pooledUrl).hostname))
+          .toThrow('different database endpoint from shared staging');
+      });
+
+      it('rejects missing shared-host information', () => {
+        expect(() => assertIsolatedE2eTarget(isolatedEnv, pooledUrl, authUrl))
+          .toThrow('requires the shared staging host list');
+      });
+
+      it('rejects a different database URL for the app than the test runner', () => {
+        expect(() => assertIsolatedE2eTarget(isolatedEnv, directUrl, authUrl, sharedHost))
+          .toThrow('app and test runner database URLs must match');
+      });
+
+      it.each([
+        authUrl.replace('ep-disposable.', 'ep-shared.'),
+        authUrl.replace('/neondb/', '/other-db/'),
+        authUrl.replace('https:', 'http:'),
+        undefined,
+      ])('rejects an absent or mismatched Auth URL (%j)', (url) => {
+        expect(() => assertIsolatedE2eTarget(isolatedEnv, pooledUrl, url, sharedHost))
+          .toThrow('Neon Auth must match the isolated database endpoint and database name');
+      });
     });
 
     it('Upstash flush needs the host in a NON-EMPTY allowlist (empty never means "any host")', () => {

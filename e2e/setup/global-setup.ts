@@ -64,8 +64,34 @@ export default async function globalSetup(): Promise<void> {
       await page.locator('#signup-confirm').fill(env.E2E_ADMIN_PASSWORD);
       await page.locator('#terms').check();
       await page.locator('form button[type="submit"]').click();
-      // Wait for the sign-up request to finish (the button shows "Creating account..." meanwhile).
-      await expect(page.getByRole('button', { name: /Creating account/i })).toHaveCount(0, { timeout: 45_000 });
+      if (process.env.E2E_TARGET === 'isolated') {
+        // A pending-button check can pass before the request starts. Confirm a visible outcome first.
+        const alert = page.getByRole('dialog').getByRole('alert');
+        const outcomes = [
+          page.getByRole('heading', { name: 'Confirm your e-mail' }).waitFor({ timeout: 45_000 }),
+          waitForAppUrl(page, signedInUrl, 45_000),
+          alert.waitFor({ timeout: 45_000 }),
+        ];
+        try {
+          await Promise.any(outcomes);
+        } catch {
+          throw new Error('Disposable E2E admin signup did not show a result. Check the isolated Neon Auth endpoint and localhost setting.');
+        }
+        if (await alert.isVisible()) {
+          const message = await alert.innerText();
+          const category = /origin|localhost|trusted domain/i.test(message) ? 'origin or domain'
+            : /password/i.test(message) ? 'password'
+            : /already|exist/i.test(message) ? 'existing account'
+            : /signup|sign-up|sign up|disabled/i.test(message) ? 'signup'
+            : /rate|too many/i.test(message) ? 'rate limit'
+            : /email|e-mail/i.test(message) ? 'email'
+            : 'authentication';
+          // Auth messages can include account details, so report only the category.
+          console.log(`[E2E Global Setup] Disposable admin signup showed an error in category: ${category}.`);
+        }
+      } else {
+        await expect(page.getByRole('button', { name: /Creating account/i })).toHaveCount(0, { timeout: 45_000 });
+      }
     }
 
     // Platform admin access by e-mail requires a VERIFIED e-mail (lib/auth/admin-policy.ts). Make sure it is

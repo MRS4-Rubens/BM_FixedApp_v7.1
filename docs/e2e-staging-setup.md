@@ -9,9 +9,9 @@ PR push ──► GitHub Action: migrate the test database ──► pnpm build 
                           ──► wait for /ping ──► Playwright (24 tests) ──► report artifact (kept 7 days)
 ```
 
-If a required secret or variable is missing, the **E2E staging configuration** job reports "not configured" and the
-suite **skips** instead of failing. Dependabot and fork PRs never receive repository secrets, so their E2E check is
-skipped (grey); verify those locally (section 4).
+If a required secret or variable is missing on a same-repository PR or manual run, **E2E staging configuration**
+fails and Playwright does not start. Dependabot and fork PRs do not receive repository secrets; verify those
+locally (section 4).
 
 ---
 
@@ -64,7 +64,29 @@ hosts are the new **production** ones, and the manual run passed (24 tests).
 `e2e/support/env.ts` refuses to start unless `E2E_CONFIRM_STAGING` is the exact phrase, the database host is on
 `E2E_DB_HOST_ALLOWLIST` and not on `E2E_FORBIDDEN_DB_HOSTS`, and the app address is not a forbidden host. The
 Upstash flush only deletes auth rate-limit keys and only on an allow-listed host. The workflow runs one at a time
-(`concurrency: e2e-staging`) because every run shares the test database.
+for each database. Shared staging and isolated CI use separate queues.
+
+### Disposable CI for isolated pull requests
+
+Branches beginning with `codex/isolated-e2e-` use a disposable Neon project. Start with an empty project and enable
+its own Neon Auth for `neondb`, with email/password sign-up, email verification and localhost enabled. Use a
+fake E2E admin account. The suite creates and verifies this account during setup.
+
+| GitHub Actions setting | Value from the disposable project |
+| --- | --- |
+| Secret `E2E_ISOLATED_DATABASE_URL` | Pooled PostgreSQL URL for the runner app and tests |
+| Secret `E2E_ISOLATED_DATABASE_URL_UNPOOLED` | Direct PostgreSQL URL for the same endpoint and database |
+| Secret `E2E_ISOLATED_NEON_AUTH_BASE_URL` | Neon Auth URL for that endpoint and database |
+| Secret `E2E_ISOLATED_ADMIN_EMAIL` | Dummy E2E admin email |
+| Secret `E2E_ISOLATED_ADMIN_PASSWORD` | Password for the dummy E2E admin |
+| Variable `E2E_ISOLATED_DB_HOST_ALLOWLIST` | The disposable pooled and direct hostnames, comma-separated |
+
+Keep the existing shared staging credentials and host list in place. The isolated workflow checks that the database
+differs from shared staging and from forbidden database hosts, and that the Auth URL matches the isolated database.
+After those checks pass, it runs migrations and seeds tax rates on the disposable database, then runs the same
+required Playwright suite. Vercel previews are disabled for these branches because Playwright runs the app on the
+GitHub runner. After review and verification, remove the disposable project and its isolated credentials
+when the branch no longer needs test reruns.
 
 ---
 

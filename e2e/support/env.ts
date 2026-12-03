@@ -100,6 +100,100 @@ export function assertSafeTarget(env: E2eEnv): void {
   }
 }
 
+const stagingDbUrlOptions = new Set(['sslmode', 'channel_binding', 'connect_timeout', 'application_name']);
+
+function parseStagingDatabaseUrl(value: string, label: string) {
+  try {
+    const url = new URL(value);
+    const database = decodeURI(url.pathname.slice(1));
+    if (
+      !['postgres:', 'postgresql:'].includes(url.protocol)
+      || !/^[a-z0-9.-]+$/i.test(url.hostname)
+      || !database || database.includes('/') || database.includes('\0')
+      || url.hash || url.port === '0' || /\s|%(?![0-9a-f]{2})/i.test(value)
+    ) {
+      throw new Error('Invalid database URL');
+    }
+    // PostgreSQL clients can honor query parameters such as host and port over the URL authority.
+    for (const option of url.searchParams.keys()) {
+      if (!stagingDbUrlOptions.has(option)) {
+        throw new Error('Unsupported database URL option');
+      }
+    }
+    return { url, database, port: url.port || '5432' };
+  } catch {
+    throw new E2eSafetyError(`Refusing to run: ${label} must be a PostgreSQL URL with a host, database and supported connection options.`);
+  }
+}
+
+function directDatabaseHost(host: string): string {
+  return host.toLowerCase().replace(/^([^.]+)-pooler(?=\.|$)/, '$1');
+}
+
+/** Validate the exact destination supplied to Drizzle; ordinary E2E runs can still use a pooled URL. */
+export function getStagingMigrationUrl(env: E2eEnv): string {
+  const configuredUrl = env.E2E_STAGING_DATABASE_URL_UNPOOLED?.trim();
+  if (!configuredUrl) {
+    throw new E2eSafetyError('Refusing to run: E2E_STAGING_DATABASE_URL_UNPOOLED is required for staging migrations.');
+  }
+
+  assertSafeTarget({ ...env, E2E_STAGING_DATABASE_URL_UNPOOLED: configuredUrl });
+  const direct = parseStagingDatabaseUrl(configuredUrl, 'E2E_STAGING_DATABASE_URL_UNPOOLED');
+  const staging = parseStagingDatabaseUrl(env.E2E_DATABASE_URL, 'E2E_DATABASE_URL');
+  const directHost = direct.url.hostname.toLowerCase();
+  if (directDatabaseHost(directHost) !== directHost) {
+    throw new E2eSafetyError('Refusing to run: E2E_STAGING_DATABASE_URL_UNPOOLED must use a direct database host.');
+  }
+  if (parseCsv(env.E2E_FORBIDDEN_DB_HOSTS).map(directDatabaseHost).includes(directHost)) {
+    throw new E2eSafetyError('Refusing to run: the direct database endpoint matches a forbidden database host.');
+  }
+  if (
+    directHost !== directDatabaseHost(staging.url.hostname)
+    || direct.database !== staging.database
+    || direct.port !== staging.port
+  ) {
+    throw new E2eSafetyError('Refusing to run: the direct URL must match the E2E database endpoint, port and database name.');
+  }
+
+  // An explicit port prevents the child from inheriting a different default via PGPORT.
+  direct.url.port = direct.port;
+  return direct.url.toString();
+}
+
+/** Fail closed before the isolated workflow starts the app or connects to any database. */
+export function assertIsolatedE2eTarget(
+  env: E2eEnv,
+  appDatabaseUrl?: string,
+  authBaseUrl?: string,
+  sharedDbHosts?: string,
+): void {
+  const sharedHosts = parseCsv(sharedDbHosts ?? '').map(directDatabaseHost);
+  if (!sharedHosts.length) {
+    throw new E2eSafetyError('Isolated E2E requires the shared staging host list so it can reject those hosts.');
+  }
+  const database = new URL(getStagingMigrationUrl(env));
+  const host = database.hostname.toLowerCase();
+  if (sharedHosts.includes(host)) {
+    throw new E2eSafetyError('Isolated E2E must use a different database endpoint from shared staging.');
+  }
+  if (appDatabaseUrl !== env.E2E_DATABASE_URL) {
+    throw new E2eSafetyError('Isolated E2E app and test runner database URLs must match.');
+  }
+
+  const [endpoint, ...domain] = host.split('.');
+  const suffix = domain.join('.');
+  const auth = authBaseUrl && URL.canParse(authBaseUrl) ? new URL(authBaseUrl) : null;
+  // Neon Auth inserts the neonauth label between the database endpoint and its regional domain.
+  if (
+    !endpoint.startsWith('ep-') || !suffix.endsWith('.neon.tech')
+    || !auth || auth.protocol !== 'https:' || auth.port || auth.username || auth.password || auth.search || auth.hash
+    || ![`${endpoint}.neonauth.${suffix}`, `${endpoint}-auth.neonauth.${suffix}`].includes(auth.hostname)
+    || auth.pathname !== `${database.pathname}/auth`
+  ) {
+    throw new E2eSafetyError('Isolated E2E Neon Auth must match the isolated database endpoint and database name.');
+  }
+}
+
 export function loadE2eEnv(raw: Record<string, unknown> = process.env): E2eEnv {
   const result = e2eEnvSchema.safeParse(raw);
   if (!result.success) {
