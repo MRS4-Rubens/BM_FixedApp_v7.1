@@ -113,22 +113,78 @@ jobs:
       - name: Prune to 7 daily + 4 weekly
         run: |
           set -euo pipefail
-          prune() {
-            prefix="$1"; keep="$2"
-            # Names sort by time (bizfolio-YYYY-MM-DDTHHMMZ), so the oldest come first.
-            aws s3 ls --endpoint-url "$S3_ENDPOINT" "s3://$S3_BUCKET/$prefix/" \
-              | awk '{print $4}' | grep -E '^bizfolio-[0-9T:Z-]+\.dump\.gpg$' | sort > "$RUNNER_TEMP/$prefix.txt" || true
-            total=$(wc -l < "$RUNNER_TEMP/$prefix.txt")
-            if [ "$total" -gt "$keep" ]; then
-              head -n "$((total - keep))" "$RUNNER_TEMP/$prefix.txt" | while read -r name; do
-                aws s3 rm --only-show-errors --endpoint-url "$S3_ENDPOINT" "s3://$S3_BUCKET/$prefix/$name"
-                echo "Removed $prefix/$name"
-              done
-            fi
-            echo "$prefix: kept $(( total < keep ? total : keep )) of $total"
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const { S3_BUCKET: bucket, S3_ENDPOINT: endpoint } = process.env;
+          const archiveName = /^bizfolio-\d{4}-\d{2}-\d{2}T\d{4}Z\.dump\.gpg$/;
+
+          function aws(args) {
+            return execFileSync('aws', [...args, '--endpoint-url', endpoint, '--no-cli-pager'], {
+              encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8 * 1024 * 1024,
+            });
           }
-          prune daily 7
-          prune weekly 4
+
+          function listBackups(prefix) {
+            const keys = new Set();
+            const tokens = new Set();
+            const request = { Bucket: bucket, Prefix: prefix + '/' };
+
+            for (;;) {
+              const page = JSON.parse(aws([
+                's3api', 'list-objects-v2', '--no-paginate', '--output', 'json',
+                '--cli-input-json', JSON.stringify(request),
+              ]));
+              const objects = page.Contents === undefined ? [] : page.Contents;
+              if (typeof page.IsTruncated !== 'boolean' || !Array.isArray(objects) || page.KeyCount !== objects.length) {
+                throw new Error('Invalid inventory page');
+              }
+              for (const object of objects) {
+                const key = object?.Key;
+                if (typeof key !== 'string' || !key.startsWith(request.Prefix) || keys.has(key)) {
+                  throw new Error('Invalid or repeated inventory key');
+                }
+                keys.add(key);
+              }
+
+              const next = page.NextContinuationToken;
+              if (!page.IsTruncated && next === undefined) break;
+              if (!page.IsTruncated || !objects.length || typeof next !== 'string' || !next || tokens.has(next)) {
+                throw new Error('Incomplete inventory pagination');
+              }
+              tokens.add(next);
+              request.ContinuationToken = next;
+            }
+
+            // The timestamped names sort oldest first. Only prune this workflow's archives.
+            return [...keys].filter((key) => archiveName.test(key.slice(request.Prefix.length))).sort();
+          }
+
+          // Finish both inventories before removing an object from either prefix.
+          const retention = [{ prefix: 'daily', keep: 7 }, { prefix: 'weekly', keep: 4 }];
+          const inventories = [];
+          for (const rule of retention) {
+            try {
+              inventories.push({ ...rule, keys: listBackups(rule.prefix) });
+            } catch {
+              console.error('::error::Backup inventory failed for ' + rule.prefix + '. No backups were removed.');
+              process.exit(1);
+            }
+          }
+
+          for (const { prefix, keep, keys } of inventories) {
+            const removeCount = Math.max(0, keys.length - keep);
+            for (const key of keys.slice(0, removeCount)) {
+              try {
+                aws(['s3', 'rm', '--only-show-errors', 's3://' + bucket + '/' + key]);
+              } catch {
+                console.error('::error::Could not remove backup ' + key + '. Stopping retention.');
+                process.exit(1);
+              }
+              console.log('Removed ' + key);
+            }
+            console.log(prefix + ': kept ' + (keys.length - removeCount) + ' of ' + keys.length);
+          }
+          NODE
 
       - name: Clean up
         if: always()
