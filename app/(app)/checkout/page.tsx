@@ -133,7 +133,6 @@ export default async function CheckoutPage({
     trial_ends_at: business.trial_ends_at
       ? business.trial_ends_at.toISOString()
       : null,
-    active_utr_no: business.active_utr_no,
   };
 
   const now = new Date();

@@ -1,6 +1,6 @@
 import { getCurrentAppUser } from '@/lib/auth/session';
 import { getRequestSession } from '@/lib/auth/request-session';
-import { getCurrentBusiness } from '@/lib/auth/current-business';
+import { getCurrentBusiness, getCurrentBusinessPaymentReference } from '@/lib/auth/current-business';
 import { db } from '@/lib/db/client';
 import { subscriptionRequests, users, invoices, customers, products } from '@/lib/db/schema';
 import { eq, desc, sql } from 'drizzle-orm';
@@ -26,8 +26,10 @@ export default async function SettingsPage({
 
   const resolvedParams = searchParams ? await searchParams : undefined;
   const initialTab = resolvedParams?.tab;
+  const canViewBilling = isOwnerRole(appUser.role);
 
   let business = null;
+  let activePaymentReference: string | null = null;
   let signatureDataUri: string | null = null;
   let subscriptionHistory: Array<{
     id: string;
@@ -69,6 +71,7 @@ export default async function SettingsPage({
       usageStats.currentMonthLabel = monthRange.label;
 
       const [
+        paymentReference,
         historyRows,
         invoicesMonthRes,
         invoicesTotalRes,
@@ -76,7 +79,8 @@ export default async function SettingsPage({
         customersRes,
         productsRes,
       ] = await Promise.all([
-        db
+        canViewBilling ? getCurrentBusinessPaymentReference() : null,
+        canViewBilling ? db
           .select({
             id: subscriptionRequests.id,
             planName: subscriptionRequests.plan_name,
@@ -94,7 +98,7 @@ export default async function SettingsPage({
           .from(subscriptionRequests)
           .leftJoin(users, eq(subscriptionRequests.user_id, users.id))
           .where(eq(subscriptionRequests.business_id, business.id))
-          .orderBy(desc(subscriptionRequests.created_at)),
+          .orderBy(desc(subscriptionRequests.created_at)) : [],
         // MONEY-06: the same count the finalize quota enforces (finalized only; drafts do not use up the limit).
         countFinalizedInvoicesInRange(db, business.id, monthRange),
         db
@@ -115,9 +119,8 @@ export default async function SettingsPage({
           .where(eq(products.business_id, business.id)),
       ]);
 
-      // Billing history (payment references, amounts) is owner-only data (get-business-subscriptions is
-      // owner-or-platform-admin), so it never reaches a staff member's browser, even though their tab is hidden.
-      subscriptionHistory = isOwnerRole(appUser.role) ? historyRows : [];
+      activePaymentReference = paymentReference;
+      subscriptionHistory = historyRows;
 
       usageStats.invoicesThisMonth = invoicesMonthRes;
       usageStats.invoicesTotal = Number(invoicesTotalRes[0]?.count || 0);
@@ -135,6 +138,7 @@ export default async function SettingsPage({
     <SettingsClient
       accountId={appUser.id}
       business={business}
+      {...(canViewBilling ? { activePaymentReference } : {})}
       currentFyLabel={currentFyLabel}
       initialTab={initialTab}
       initialSubscriptions={subscriptionHistory}

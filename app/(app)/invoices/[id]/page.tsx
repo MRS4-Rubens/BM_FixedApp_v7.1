@@ -179,7 +179,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       creditNotes={creditNotesList}
       historyLoadFailed={historyLoadFailed}
       businessStateCode={seller.stateCode}
-      business={business}
+      business={{
+        legal_name: business.legal_name,
+        trade_name: business.trade_name,
+        subscription_plan: business.subscription_plan,
+        subscription_status: business.subscription_status,
+        trial_ends_at: business.trial_ends_at,
+        subscription_activated_at: business.subscription_activated_at,
+        subscription_ends_at: business.subscription_ends_at,
+      }}
     />
   );
 }

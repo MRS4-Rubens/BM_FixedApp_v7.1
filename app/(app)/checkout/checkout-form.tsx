@@ -31,7 +31,6 @@ interface CheckoutFormProps {
     subscription_activated_at?: string | null;
     subscription_ends_at: string | null;
     trial_ends_at?: string | null;
-    active_utr_no?: string | null;
   };
   pendingRequest: {
     id: string;
