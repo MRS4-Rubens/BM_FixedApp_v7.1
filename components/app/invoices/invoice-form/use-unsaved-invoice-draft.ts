@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { InvoiceDraftInput } from '@/lib/validations/invoice';
 import type { CustomerOption } from '@/lib/pickers/types';
+import {
+  browserDraftKeys, browserDraftSignedOutSince, invoiceDraftPrefix, onBrowserDraftSignOut,
+  readBrowserDraft, removeBrowserDraft, writeBrowserDraft,
+} from '@/lib/browser/draft-storage';
 
 /**
  * Browser-only safety net for a NEW invoice that has not been saved yet: an accidental back-swipe, reload or closed
@@ -19,10 +23,6 @@ import type { CustomerOption } from '@/lib/pickers/types';
  *   has not been changed for UNSAVED_INVOICE_TTL_MS.
  */
 
-const KEY_PREFIX = 'bizfolio:unsaved-invoice:v2:';
-const CLEAR_EVENT = 'bizfolio:unsaved-invoice-clear';
-/** Written on sign-out so forms open in OTHER tabs stop too (they receive a 'storage' event). */
-const SIGNOUT_KEY = 'bizfolio:unsaved-invoice-signout';
 const UNSAVED_INVOICE_TTL_MS = 30 * 60 * 1000;
 const SAVE_DELAY_MS = 800;
 const ALIVE_EVERY_MS = 5_000;
@@ -38,11 +38,9 @@ interface StoredDraft {
   customer: CustomerOption | null;
 }
 
-const entryKey = (businessId: string, tabId: string) => `${KEY_PREFIX}${businessId}:${tabId}`;
-
 function safeRead(key: string): StoredDraft | null {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = readBrowserDraft(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredDraft;
     if (typeof parsed?.savedAt !== 'number' || !parsed.values) return null;
@@ -52,77 +50,15 @@ function safeRead(key: string): StoredDraft | null {
   }
 }
 
-function safeRemove(key: string) {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    /* storage blocked: nothing to remove */
-  }
-}
-
-function storageKeys(prefix: string): string[] {
-  const keys: string[] = [];
-  try {
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const k = window.localStorage.key(i);
-      if (k?.startsWith(prefix)) keys.push(k);
-    }
-  } catch {
-    /* storage blocked */
-  }
-  return keys;
-}
-
 function newTabId() {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-/**
- * Sign Out: forget every unsaved invoice kept in this browser (any business). Open forms are told first, so a pending
- * save cannot write a copy back after it was cleared. Call only after sign-out succeeded.
- */
-export function clearAllUnsavedInvoiceDrafts() {
-  try {
-    window.dispatchEvent(new Event(CLEAR_EVENT));
-    window.localStorage.setItem(SIGNOUT_KEY, String(Date.now()));
-  } catch {
-    /* no window / storage blocked */
-  }
-  storageKeys(KEY_PREFIX).forEach(safeRemove);
-}
-
-/**
- * True when a sign-out happened (in any tab) after this form was opened. Checked synchronously right before every
- * write, so a form in another tab cannot write a copy back in the gap before its 'storage' event arrives.
- * PURE given the stored marker, exported for tests.
- */
-export function signedOutSince(markerValue: string | null, formOpenedAt: number): boolean {
-  const at = markerValue ? Number(markerValue) : NaN;
-  return Number.isFinite(at) && at >= formOpenedAt;
-}
-
-function readSignoutMarker(): string | null {
-  try {
-    return window.localStorage.getItem(SIGNOUT_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeEntry(key: string, d: StoredDraft, formOpenedAt: number): boolean {
-  if (signedOutSince(readSignoutMarker(), formOpenedAt)) return false;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(d));
-  } catch {
-    /* storage full or blocked */
-  }
-  return true;
-}
-
 export function useUnsavedInvoiceDraft({
   enabled,
+  accountId,
   businessId,
   methods,
   defaultValues,
@@ -131,6 +67,7 @@ export function useUnsavedInvoiceDraft({
 }: {
   /** Only for a brand-new invoice (no database draft yet). */
   enabled: boolean;
+  accountId: string;
   businessId: string;
   methods: UseFormReturn<InvoiceDraftInput>;
   defaultValues: InvoiceDraftInput;
@@ -142,6 +79,7 @@ export function useUnsavedInvoiceDraft({
   const keyRef = useRef<string | null>(null);
   const activeRef = useRef(enabled);
   const customerRef = useRef(selectedCustomer);
+  const initialValuesRef = useRef(defaultValues);
   const pristineRef = useRef(JSON.stringify(defaultValues));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyRef = useRef(false);
@@ -164,13 +102,13 @@ export function useUnsavedInvoiceDraft({
     const values = methods.getValues();
     if (JSON.stringify(values) === pristineRef.current) {
       dirtyRef.current = false;
-      safeRemove(key);
+      removeBrowserDraft(key);
       return;
     }
     dirtyRef.current = true;
     savedAtRef.current = Date.now();
-    // Storage full or blocked: writeEntry ignores it; the beforeunload warning below still protects reloads.
-    const written = writeEntry(
+    // Storage full or blocked: the beforeunload warning below still protects reloads.
+    const written = writeBrowserDraft(
       key,
       { savedAt: savedAtRef.current, aliveAt: savedAtRef.current, values, customer: customerRef.current },
       openedAtRef.current,
@@ -188,25 +126,26 @@ export function useUnsavedInvoiceDraft({
     const key = keyRef.current;
     if (!activeRef.current || !key) return;
     const d = safeRead(key);
-    if (d && !d.releasedAt) writeEntry(key, { ...d, releasedAt: Date.now() }, openedAtRef.current);
+    if (d && !d.releasedAt) writeBrowserDraft(key, { ...d, releasedAt: Date.now() }, openedAtRef.current);
   }, [writeNow]);
 
   // Arrival: drop expired copies, take a fresh own key, adopt a free copy and restore it. Done in a timer so no state is set during the effect.
   useEffect(() => {
     if (!enabled) return;
+    openedAtRef.current = Date.now();
     const t = setTimeout(() => {
+      if (!activeRef.current || browserDraftSignedOutSince(openedAtRef.current)) return;
       const now = Date.now();
-      openedAtRef.current = now;
-      const prefix = `${KEY_PREFIX}${businessId}:`;
-      for (const k of storageKeys(prefix)) {
+      const prefix = invoiceDraftPrefix(accountId, businessId);
+      for (const k of browserDraftKeys(prefix)) {
         const d = safeRead(k);
-        if (!d || now - d.savedAt > UNSAVED_INVOICE_TTL_MS) safeRemove(k);
+        if (!d || now - d.savedAt > UNSAVED_INVOICE_TTL_MS) removeBrowserDraft(k);
       }
 
-      const ownKey = entryKey(businessId, newTabId());
+      const ownKey = `${prefix}${newTabId()}`;
       keyRef.current = ownKey;
       // Adopt the newest copy whose form was left (released) or stopped stamping "alive"; move it to our own key.
-      const candidate = storageKeys(prefix)
+      const candidate = browserDraftKeys(prefix)
         .map((k) => ({ k, d: safeRead(k) }))
         .filter(
           (x): x is { k: string; d: StoredDraft } =>
@@ -215,11 +154,11 @@ export function useUnsavedInvoiceDraft({
         .sort((x, y) => y.d.savedAt - x.d.savedAt)[0];
       const stored = candidate?.d ?? null;
       if (candidate) {
-        safeRemove(candidate.k);
-        writeEntry(ownKey, { ...candidate.d, aliveAt: now, releasedAt: undefined }, now);
+        if (!writeBrowserDraft(ownKey, { ...candidate.d, aliveAt: now, releasedAt: undefined }, openedAtRef.current)) return;
+        removeBrowserDraft(candidate.k);
       }
       if (!stored) return;
-      methods.reset({ ...defaultValues, ...stored.values });
+      methods.reset({ ...initialValuesRef.current, ...stored.values });
       setSelectedCustomer(stored.customer ?? null);
       dirtyRef.current = true;
       savedAtRef.current = stored.savedAt;
@@ -228,7 +167,7 @@ export function useUnsavedInvoiceDraft({
     return () => clearTimeout(t);
     // Runs once per page visit; defaultValues / methods are stable for the life of the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, businessId]);
+  }, [enabled, accountId, businessId]);
 
   // Every change marks the form unsaved at once; the storage write itself is debounced.
   useEffect(() => {
@@ -257,7 +196,7 @@ export function useUnsavedInvoiceDraft({
       if (!activeRef.current || !key || !dirtyRef.current) return;
       const d = safeRead(key);
       if (!d || d.releasedAt) return;
-      if (!writeEntry(key, { ...d, aliveAt: Date.now() }, openedAtRef.current)) activeRef.current = false;
+      if (!writeBrowserDraft(key, { ...d, aliveAt: Date.now() }, openedAtRef.current)) activeRef.current = false;
     }, ALIVE_EVERY_MS);
     const onPageHide = () => release();
     // Back/forward cache restored this page: take our copy back (unless another form already adopted it).
@@ -265,7 +204,7 @@ export function useUnsavedInvoiceDraft({
       const key = keyRef.current;
       if (!e.persisted || !activeRef.current || !key) return;
       const d = safeRead(key);
-      if (d?.releasedAt) writeEntry(key, { ...d, releasedAt: undefined, aliveAt: Date.now() }, openedAtRef.current);
+      if (d?.releasedAt) writeBrowserDraft(key, { ...d, releasedAt: undefined, aliveAt: Date.now() }, openedAtRef.current);
       // Another form adopted (moved) our copy while this page was cached: write this form's values again.
       else if (!d && dirtyRef.current) writeNow();
     };
@@ -274,25 +213,22 @@ export function useUnsavedInvoiceDraft({
       dirtyRef.current = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = null;
+      methods.reset(initialValuesRef.current);
+      setSelectedCustomer(null);
+      setRestoredAt(null);
     };
-    // Sign-out in another tab arrives as a 'storage' event for SIGNOUT_KEY.
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === SIGNOUT_KEY) onClear();
-    };
+    const stopListeningForSignOut = onBrowserDraftSignOut(onClear);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
-    window.addEventListener(CLEAR_EVENT, onClear);
-    window.addEventListener('storage', onStorage);
     return () => {
       clearInterval(alive);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
-      window.removeEventListener(CLEAR_EVENT, onClear);
-      window.removeEventListener('storage', onStorage);
+      stopListeningForSignOut();
       // Navigating away inside the app (form unmounts): hand the copy over to the next New Invoice.
       release();
     };
-  }, [enabled, writeNow, release]);
+  }, [enabled, methods, release, setSelectedCustomer, writeNow]);
 
   // Laptop reload / tab close with unsaved work: the browser's own "Leave site?" prompt.
   useEffect(() => {
@@ -313,7 +249,7 @@ export function useUnsavedInvoiceDraft({
     dirtyRef.current = false;
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
-    if (keyRef.current) safeRemove(keyRef.current);
+    if (keyRef.current) removeBrowserDraft(keyRef.current);
     setRestoredAt(null);
   }, []);
 
@@ -321,7 +257,7 @@ export function useUnsavedInvoiceDraft({
   const discard = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
-    if (keyRef.current) safeRemove(keyRef.current);
+    if (keyRef.current) removeBrowserDraft(keyRef.current);
     dirtyRef.current = false;
     methods.reset(defaultValues);
     setSelectedCustomer(null);

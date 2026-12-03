@@ -224,6 +224,7 @@ describe('DEBT-003 Markup Characterization Snapshot', () => {
 
   it('InvoiceForm (a) new invoice, exclusive GST, intra-state, fixed invoice_date 2026-06-15', () => {
     const el = React.createElement(InvoiceForm, {
+      accountId: 'dummy-account',
       business: paidBusiness,
       taxRates: taxRatesFixture,
       activeFys: activeFysFixture,
@@ -294,6 +295,7 @@ describe('DEBT-003 Markup Characterization Snapshot', () => {
     };
 
     const el = React.createElement(InvoiceForm, {
+      accountId: 'dummy-account',
       business: paidBusiness,
       taxRates: taxRatesFixture,
       activeFys: activeFysFixture,
@@ -307,6 +309,7 @@ describe('DEBT-003 Markup Characterization Snapshot', () => {
 
   it('InvoiceForm (c) free plan business with default template_2 falling back to template_1', () => {
     const el = React.createElement(InvoiceForm, {
+      accountId: 'dummy-account',
       business: freeBusiness,
       taxRates: taxRatesFixture,
       activeFys: activeFysFixture,

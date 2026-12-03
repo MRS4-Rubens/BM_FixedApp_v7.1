@@ -7,7 +7,7 @@ import { useTabletPortrait } from './app-sidebar/use-tablet-portrait'
 import { DesktopSidebar } from './app-sidebar/desktop-sidebar'
 import { MobileDrawer } from './app-sidebar/mobile-drawer'
 import type { SidebarSubscription } from './app-sidebar/account-plan'
-import { clearAllUnsavedInvoiceDrafts } from './invoices/invoice-form/use-unsaved-invoice-draft'
+import { clearBrowserDrafts, removeLegacyBrowserDrafts } from '@/lib/browser/draft-storage'
 import { usePageScrollLock } from '@/lib/hooks/use-page-scroll-lock'
 
 export function AppSidebar({
@@ -33,6 +33,7 @@ export function AppSidebar({
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [mobileUserMenuOpen, setMobileUserMenuOpen] = useState(false)
   const [signOutFailed, setSignOutFailed] = useState(false)
+  useEffect(() => { removeLegacyBrowserDrafts() }, [])
   usePageScrollLock(mobileOpen)
   const userMenuRef = useRef<HTMLDivElement>(null)
   const mobileUserMenuRef = useRef<HTMLDivElement>(null)
@@ -101,7 +102,7 @@ export function AppSidebar({
       return
     }
     setSignOutFailed(false)
-    clearAllUnsavedInvoiceDrafts()
+    clearBrowserDrafts()
     router.push('/login')
     router.refresh()
   }

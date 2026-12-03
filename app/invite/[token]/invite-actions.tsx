@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { acceptTeamInvite } from '@/lib/actions/team/accept-team-invite';
-import { clearAllUnsavedInvoiceDrafts } from '@/components/app/invoices/invoice-form/use-unsaved-invoice-draft';
+import { clearBrowserDrafts } from '@/lib/browser/draft-storage';
 
 /** Feature A: the "Join <business>" button on the invite page. */
 export function AcceptInviteButton({ token, businessName }: { token: string; businessName: string }) {
@@ -62,7 +62,7 @@ export function SwitchAccountButton({ continueHref }: { continueHref: string }) 
         setSignOutError(true);
         return;
       }
-      clearAllUnsavedInvoiceDrafts();
+      clearBrowserDrafts();
       router.push(continueHref);
       router.refresh();
     });

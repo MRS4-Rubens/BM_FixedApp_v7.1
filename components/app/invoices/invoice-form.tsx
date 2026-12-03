@@ -50,8 +50,9 @@ export type InvoiceFormInitialData = Omit<Partial<InvoiceDraftInput>, 'line_item
 };
 
 export function InvoiceForm({
-  initialData, initialCustomer, taxRates, business, activeFys, isDraft, signatureDataUri,
+  accountId, initialData, initialCustomer, taxRates, business, activeFys, isDraft, signatureDataUri,
 }: {
+  accountId: string;
   initialData?: InvoiceFormInitialData;
   initialCustomer?: CustomerOption | null;
   taxRates: Array<typeof taxRatesTable.$inferSelect>;
@@ -120,8 +121,7 @@ export function InvoiceForm({
     setIsSuggestionsOpen, handleSelectCustomer, handleNameChange,
   } = useCustomerSearch({ billingNameVal, setValue, initialCustomer });
 
-  // New invoice only: unsaved copy kept in this browser (back-swipe / reload safety).
-  const unsaved = useUnsavedInvoiceDraft({ enabled: !initialData, businessId: business.id, methods, defaultValues, selectedCustomer, setSelectedCustomer });
+  const unsaved = useUnsavedInvoiceDraft({ enabled: !initialData, accountId, businessId: business.id, methods, defaultValues, selectedCustomer, setSelectedCustomer });
 
   const {
     suggestIdx, isProdSuggestionsOpen,

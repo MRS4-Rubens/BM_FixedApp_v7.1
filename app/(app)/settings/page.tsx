@@ -133,6 +133,7 @@ export default async function SettingsPage({
 
   return (
     <SettingsClient
+      accountId={appUser.id}
       business={business}
       currentFyLabel={currentFyLabel}
       initialTab={initialTab}
