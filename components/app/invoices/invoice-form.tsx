@@ -121,7 +121,6 @@ export function InvoiceForm({
     setIsSuggestionsOpen, handleSelectCustomer, handleNameChange,
   } = useCustomerSearch({ billingNameVal, setValue, initialCustomer });
 
-  // New invoice only: unsaved copy kept in this browser (back-swipe / reload safety).
   const unsaved = useUnsavedInvoiceDraft({ enabled: !initialData, accountId, businessId: business.id, methods, defaultValues, selectedCustomer, setSelectedCustomer });
 
   const {
