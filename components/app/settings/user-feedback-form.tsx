@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Bug,
   Sparkles,
@@ -31,6 +31,10 @@ import {
 } from '@/lib/validations/feedback';
 import { sendFeedbackAction } from '@/lib/actions/feedback/send-feedback';
 import { SUPPORT_EMAIL } from '@/lib/config/contact';
+import {
+  browserDraftSignedOutSince, feedbackDraftKey, onBrowserDraftSignOut,
+  readBrowserDraft, removeBrowserDraft, writeBrowserDraft,
+} from '@/lib/browser/draft-storage';
 
 interface AttachedFileItem {
   id: string;
@@ -91,7 +95,11 @@ const SEVERITIES: Array<{ id: FeedbackSeverity; label: string; desc: string }> =
 
 const RATING_LABELS = ['Frustrated', 'Disappointed', 'Okay', 'Good', 'Loved It!'];
 
-export function UserFeedbackForm() {
+export function UserFeedbackForm({ accountId }: { accountId: string }) {
+  const draftKey = feedbackDraftKey(accountId);
+  const openedAtRef = useRef(0);
+  const draftActiveRef = useRef(true);
+  const [draftReady, setDraftReady] = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [severity, setSeverity] = useState<FeedbackSeverity>('medium');
   const [rating, setRating] = useState<number>(5);
@@ -153,42 +161,7 @@ export function UserFeedbackForm() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Restore draft from localStorage on mount
-  useEffect(() => {
-    try {
-      const savedDraft = localStorage.getItem('bm_feedback_draft');
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft);
-        const timer = setTimeout(() => {
-          if (parsed.category) setCategory(parsed.category);
-          if (parsed.severity) setSeverity(parsed.severity);
-          if (parsed.rating) setRating(parsed.rating);
-          if (parsed.title) setTitle(parsed.title);
-          if (parsed.description) setDescription(parsed.description);
-          setRestoredDraft(true);
-        }, 0);
-        return () => clearTimeout(timer);
-      }
-    } catch {
-      // Ignore parse errors
-    }
-  }, []);
-
-  // Auto-save draft on changes (excluding large attachments)
-  useEffect(() => {
-    if (submittedSuccess) return;
-    try {
-      const draft = { category, severity, rating, title, description };
-      localStorage.setItem('bm_feedback_draft', JSON.stringify(draft));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [category, severity, rating, title, description, submittedSuccess]);
-
-  const handleDiscardDraft = () => {
-    try {
-      localStorage.removeItem('bm_feedback_draft');
-    } catch {}
+  const resetDraftFields = useCallback(() => {
     setTitle('');
     setDescription('');
     setCategory('bug');
@@ -196,6 +169,53 @@ export function UserFeedbackForm() {
     setRating(5);
     setAttachments([]);
     setRestoredDraft(false);
+  }, []);
+
+  useEffect(() => {
+    openedAtRef.current = Date.now();
+    const stopListening = onBrowserDraftSignOut(() => {
+      draftActiveRef.current = false;
+      resetDraftFields();
+    });
+    const timer = setTimeout(() => {
+      if (!draftActiveRef.current || browserDraftSignedOutSince(openedAtRef.current)) return;
+      try {
+        const raw = readBrowserDraft(draftKey);
+        const saved = raw ? JSON.parse(raw) : null;
+        if (saved && typeof saved === 'object') {
+          const savedCategory = CATEGORIES.find(({ id }) => id === saved.category);
+          const savedSeverity = SEVERITIES.find(({ id }) => id === saved.severity);
+          if (savedCategory) setCategory(savedCategory.id);
+          if (savedSeverity) setSeverity(savedSeverity.id);
+          if (Number.isInteger(saved.rating) && saved.rating >= 1 && saved.rating <= 5) setRating(saved.rating);
+          if (typeof saved.title === 'string') setTitle(saved.title);
+          if (typeof saved.description === 'string') setDescription(saved.description);
+          setRestoredDraft(true);
+        }
+      } catch {
+        // Ignore invalid cached drafts.
+      }
+      setDraftReady(true);
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      stopListening();
+    };
+  }, [draftKey, resetDraftFields]);
+
+  // Wait for restore before saving so the initial empty form cannot overwrite a cached draft.
+  useEffect(() => {
+    if (!draftReady || !draftActiveRef.current || submittedSuccess) return;
+    if (!title && !description && category === 'bug' && severity === 'medium' && rating === 5) {
+      removeBrowserDraft(draftKey);
+      return;
+    }
+    writeBrowserDraft(draftKey, { category, severity, rating, title, description }, openedAtRef.current);
+  }, [category, severity, rating, title, description, draftKey, draftReady, submittedSuccess]);
+
+  const handleDiscardDraft = () => {
+    removeBrowserDraft(draftKey);
+    resetDraftFields();
   };
 
   // File handling
@@ -312,9 +332,7 @@ export function UserFeedbackForm() {
 
       if (result.success) {
         // Clear draft from localStorage on 100% successful send
-        try {
-          localStorage.removeItem('bm_feedback_draft');
-        } catch {}
+        removeBrowserDraft(draftKey);
 
         setSubmittedSuccess(true);
         setTitle('');

@@ -147,6 +147,7 @@ describe('Staff View Across App (A2-TEAM-UI)', () => {
           CurrentUserRoleProvider,
           { role: 'staff' },
           React.createElement(SettingsClient, {
+            accountId: 'dummy-staff-account',
             business: mockBusiness,
             currentFyLabel: '2026-27',
             nowMs: Date.now(),
@@ -179,6 +180,7 @@ describe('Staff View Across App (A2-TEAM-UI)', () => {
           CurrentUserRoleProvider,
           { role: 'owner' },
           React.createElement(SettingsClient, {
+            accountId: 'dummy-owner-account',
             business: mockBusiness,
             currentFyLabel: '2026-27',
             nowMs: Date.now(),

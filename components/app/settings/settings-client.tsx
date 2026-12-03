@@ -25,6 +25,7 @@ import type { businesses } from '@/lib/db/schema';
 import type { AppRole } from '@/lib/auth/rbac';
 
 interface SettingsClientProps {
+  accountId: string;
   business: typeof businesses.$inferSelect | null;
   currentFyLabel: string;
   initialTab?: string;
@@ -98,6 +99,7 @@ const NAV_ICONS: Record<NavItem, LucideIcon> = {
 };
 
 export function SettingsClient({
+  accountId,
   business,
   currentFyLabel,
   initialTab,
@@ -275,7 +277,7 @@ export function SettingsClient({
           )}
 
           {/* -- USER FEEDBACK TAB ------------------------------------------- */}
-          {active === 'User Feedback' && <UserFeedbackForm />}
+          {active === 'User Feedback' && <UserFeedbackForm key={accountId} accountId={accountId} />}
 
           {/* -- NOTIFICATIONS TAB (feature C): every role manages their own e-mail choices -- */}
           {active === 'Notifications' && <NotificationsTab />}

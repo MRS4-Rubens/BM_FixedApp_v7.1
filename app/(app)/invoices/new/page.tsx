@@ -31,7 +31,9 @@ export default async function NewInvoicePage() {
   ]);
 
   return (
-    <InvoiceForm 
+    <InvoiceForm
+      key={`${appUser.id}:${business.id}`}
+      accountId={appUser.id}
       taxRates={allTaxRates}
       business={business}
       activeFys={activeFys}
