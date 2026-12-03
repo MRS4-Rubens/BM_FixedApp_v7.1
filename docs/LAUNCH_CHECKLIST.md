@@ -185,7 +185,7 @@ One launch-prep branch, one review, one PR. Never commit to `main` directly.
 - [ ] Settings → Secrets and variables → Actions → add everything in section 4.2.
 - [ ] **Replace every old development value.** Until now the E2E secrets (`E2E_STAGING_DATABASE_URL`, `E2E_STAGING_DATABASE_URL_UNPOOLED`, `E2E_NEON_AUTH_BASE_URL`) and the variable `E2E_DB_HOST_ALLOWLIST` point at the **old development** accounts. Overwrite all of them with the new **test** values, and set `E2E_FORBIDDEN_DB_HOSTS` / `E2E_FORBIDDEN_HOSTS` to the new **production** host and address. Then run E2E once (Actions → E2E (runner app) → Run workflow) and check it passes.
 - [ ] Delete the unused secrets/variables: `NEON_API_KEY`, `NEON_PROJECT_ID`, `NEON_STAGING_BRANCH_ID`, `E2E_VERCEL_BYPASS_SECRET`, `MAILOSAUR_API_KEY`, `MAILOSAUR_SERVER_ID`, `E2E_VERIFY_MODE`, `E2E_UPSTASH_REST_URL`, `E2E_UPSTASH_REST_TOKEN`, `E2E_UPSTASH_HOST_ALLOWLIST`.
-- [ ] `E2E_ADMIN_EMAIL` = a fake address such as `e2e-admin@example.test` (never receives mail; global setup creates the account on the first run) and a new random `E2E_ADMIN_PASSWORD` (TEST folder). Leave `BACKUPS_ENABLED`, `CRON_SECRET` and `CRON_APP_URL` unset until section 7 (7.10, 7.11). Add the production `DATABASE_URL_UNPOOLED` and the `BACKUP_*` secrets now; nothing uses them before section 7.
+- [ ] `E2E_ADMIN_EMAIL` = a fake address such as `e2e-admin@example.test` (never receives mail; global setup creates the account on the first run) and a new random `E2E_ADMIN_PASSWORD` (TEST folder). Leave `BACKUPS_ENABLED`, `CRON_SECRET` and `CRON_APP_URL` unset until section 7 (7.10, 7.11). Configure the separate production migration and backup secrets as listed in section 4.2.
 - [ ] Proof: the manual E2E run passes. *(2026-11-20: 24 passed on the new test project.)*
 - [ ] `E2E_FORBIDDEN_DB_HOSTS` = the **production** Neon host(s); `E2E_FORBIDDEN_HOSTS` = the production address. These guards stop tests from ever touching production.
 
@@ -222,11 +222,15 @@ One launch-prep branch, one review, one PR. Never commit to `main` directly.
 | `ADMIN_BANK_NAME` / `ADMIN_BANK_ACC_NAME` / `ADMIN_BANK_ACC_NO` / `ADMIN_BANK_IFSC` | Your bank details | same (**shown to customers**, double-check) | No |
 | ~~`SKIP_ENV_VALIDATION`~~ | **never** | **never** | — |
 
-### 4.2 GitHub (Settings → Secrets and variables → Actions)
+### 4.2 GitHub secrets and variables
+
+In Settings → Environments → `production-migrations`, set the environment secret `PRODUCTION_MIGRATION_DATABASE_URL` to the direct production URL for the migration role. Allow deployments from `main` only and require approval from the designated reviewer.
+
+Set the repository secrets and variables below in Settings → Secrets and variables → Actions.
 
 | Name | Type | Points to | Used by |
 |---|---|---|---|
-| `DATABASE_URL_UNPOOLED` | Secret | **Prod** direct URL | Production migration workflow + backup workflow |
+| `BACKUP_DATABASE_URL_UNPOOLED` | Secret | **Prod** direct URL for the read-only `bizfolio_backup` role on `neondb` | Backup workflow |
 | `BACKUP_ENCRYPTION_PASSPHRASE` | Secret | — (≥ 32 characters; also in password manager: without it backups can't be opened) | Backup workflow |
 | `BACKUP_S3_ENDPOINT` (`https://…idrivee2.com`), `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | Secret | Backups bucket key | Backup workflow |
 | `BACKUP_S3_BUCKET` (optional, default `bizfolio-backups`), `BACKUPS_ENABLED=true` (**only from section 7**) | Variable | — | Backup workflow |
@@ -287,7 +291,7 @@ Render is on "During testing" values. Finalizing invoices and recording payments
 - [ ] **Daily notifications run once per day (BUG-01):** "Run now" on the notifications job **twice** → the second run sends nothing new (the bell does not show duplicates)
 - [ ] *(Optional, SVC-02)* Archive with a temporarily **wrong** Cloudflare token: "Run now" the archive job twice → each failing document's attempt count rises by **1 per run** (not 5); put the right token back (Save and deploy) and run once more → archived
 - [ ] **Uptime:** both monitors green; a test alert reaches your Gmail
-- [ ] **Backup:** set variable `BACKUPS_ENABLED=true`, temporarily point `DATABASE_URL_UNPOOLED` at the **test** direct URL, and run the backup workflow manually (Actions → Nightly database backup → Run workflow) → encrypted file appears → restore it into an **empty** database in a new branch of the test project with the exact steps in `docs/DEPLOYMENT.md` → "Restore" (`pg_restore --exit-on-error`, exit status **0**) → run the SQL checks there and on a **reference branch of the test project created from the end of the run's "Dump the database" step** (same file, step 4; do it within 6 hours of the run). Login rows, invoices, credit notes, payments, counters and newest invoice numbers must match → then set `DATABASE_URL_UNPOOLED` back to **prod** and delete `BACKUPS_ENABLED` again until 7.11 and delete the test backup files from `bizfolio-backups`
+- [ ] **Backup drill:** create an encrypted archive from disposable test data with a test-only credential and separate storage. Keep the production GitHub backup settings and bucket in place. Follow the [restore steps](DEPLOYMENT.md#restore-drill-every-3-months-never-over-production) using an empty database in another test branch. Require restore exit status **0**. Compare the restored rows and numbering with a frozen source reference, then remove the temporary files and test branches.
 - [ ] **Sentry:** a test error arrives with environment `test`
 - [ ] **CSP reports (SEC-03 part 2):** Sentry → Issues filtered to CSP / security reports: **one week with no unexpected violation** on TEST. Only then switch `CSP_MODE` to `'enforce'` (`config/security-headers.mjs`) in its own PR
 - [ ] **Real iPhone (UX-01):** Safari on an iPhone → new invoice, customer and settings forms → tapping a small input does **not** zoom the page
@@ -312,8 +316,8 @@ Do this in one sitting, in order. Each step has a proof check.
 - [ ] **7.8** Smoke test **without finalizing anything**: log in, open dashboard, customers, settings; upload your logo/signature if wanted. Your first real invoice will get number 1.
 - [ ] **7.8b** Before announcing the launch or resuming scheduled jobs, repeat the password-reset smoke test from section 6 on production with an account and inbox you control. Check the Render link, old and new passwords, link reuse, and rejection of an earlier session after the cache expires (up to five minutes). If a check fails, suspend the service and fix it before continuing.
 - [ ] **7.9** cron-job.org: update both headers to the **production** `CRON_SECRET` → **resume** both jobs. Proof: next run succeeds (or "Run now" → 202).
-- [ ] **7.10** GitHub: update the `CRON_SECRET` and `CRON_APP_URL` secrets for the manual cron workflow; confirm `DATABASE_URL_UNPOOLED` = **prod**.
-- [ ] **7.11** Set GitHub variable **`BACKUPS_ENABLED=true`** (with `DATABASE_URL_UNPOOLED` = prod). First nightly backup runs after the switch. Proof: `bizfolio-backups` contains **only** post-switch files.
+- [ ] **7.10** GitHub: update the `CRON_SECRET` and `CRON_APP_URL` secrets for the manual cron workflow.
+- [ ] **7.11** Verify `BACKUP_DATABASE_URL_UNPOOLED` targets production `neondb` as the read-only `bizfolio_backup` role, then set the GitHub repository variable `BACKUPS_ENABLED=true`. Check that the first nightly run succeeds and creates a new encrypted archive in `bizfolio-backups`.
 - [ ] **7.12** Sentry: resolve/delete test issues. Proof: no open issues tagged `test`.
 - [ ] **7.13** Local development: remove the Upstash values from your PC's `.env.local` (they are production now) and use the local Redis look-alike from `docs/e2e-staging-setup.md` section 4 instead.
 - [ ] **7.14** Invite the 2 shops; tell them to check spam for the first e-mail, mark **"Not spam"** and add the sender to contacts.
