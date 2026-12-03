@@ -21,12 +21,13 @@ import { AccountDataSection } from './account-data-section';
 import { TeamTab } from './team-tab/team-tab';
 import { NotificationsTab } from './notifications-tab/notifications-tab';
 import { useCurrentUserRole } from '@/components/app/current-user-role';
-import type { businesses } from '@/lib/db/schema';
+import type { CurrentBusiness } from '@/lib/auth/current-business';
 import type { AppRole } from '@/lib/auth/rbac';
 
 interface SettingsClientProps {
   accountId: string;
-  business: typeof businesses.$inferSelect | null;
+  business: CurrentBusiness | null;
+  activePaymentReference?: string | null;
   currentFyLabel: string;
   initialTab?: string;
   initialSubscriptions?: SubscriptionHistoryItem[];
@@ -101,6 +102,7 @@ const NAV_ICONS: Record<NavItem, LucideIcon> = {
 export function SettingsClient({
   accountId,
   business,
+  activePaymentReference,
   currentFyLabel,
   initialTab,
   initialSubscriptions,
@@ -269,7 +271,7 @@ export function SettingsClient({
           {/* -- BILLING & USAGE TAB ----------------------------------------- */}
           {active === 'Billing & Usage' && (
             <BillingTab
-              business={business}
+              business={business && { ...business, active_utr_no: activePaymentReference ?? null }}
               initialSubscriptions={initialSubscriptions}
               usageStats={usageStats}
               nowMs={nowMs}

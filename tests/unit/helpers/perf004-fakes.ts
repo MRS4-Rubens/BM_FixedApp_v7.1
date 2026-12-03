@@ -8,7 +8,7 @@ export interface FakeUserRow extends Omit<AppUser, 'role'> {
 
 export interface FakeState {
   userRow: FakeUserRow | null;
-  businessRow: CurrentBusiness | null;
+  businessRow: (CurrentBusiness & { active_utr_no: string | null }) | null;
   sessionData: {
     user: {
       id: string;
@@ -73,7 +73,7 @@ export function createInitialFakeState(): FakeState {
       trial_ends_at: null,
       subscription_activated_at: null,
       subscription_ends_at: null,
-      active_utr_no: null,
+      active_utr_no: 'DUMMY-OWNER-PAYMENT-REFERENCE',
       gst_filing_frequency: null,
       created_at: new Date('2026-01-01T00:00:00Z'),
       updated_at: new Date('2026-01-01T00:00:00Z'),
@@ -98,7 +98,6 @@ export function createInitialFakeState(): FakeState {
 export function createFakeDb(state: FakeState, schemaUsers: unknown, schemaBusinesses: unknown) {
   return {
     select: (cols?: unknown) => {
-      void cols;
       return {
         from: (table: unknown) => ({
           where: (expr?: unknown) => {
@@ -110,7 +109,11 @@ export function createFakeDb(state: FakeState, schemaUsers: unknown, schemaBusin
               }
               if (table === schemaBusinesses || (table as { name?: string })?.name === 'businesses' || (table as { _?: { name?: string } })?._?.name === 'businesses') {
                 state.selectCount.businesses++;
-                return state.businessRow ? [{ ...state.businessRow }] : [];
+                if (!state.businessRow) return [];
+                const row = { ...state.businessRow };
+                if (!cols || typeof cols !== 'object') return [row];
+                const keys = Object.keys(cols) as Array<keyof typeof row>;
+                return [Object.fromEntries(keys.map((key) => [key, row[key]]))];
               }
               return [];
             };

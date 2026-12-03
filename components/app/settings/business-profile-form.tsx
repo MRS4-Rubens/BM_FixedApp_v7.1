@@ -12,7 +12,7 @@ import {
   ReceiptText,
   ArrowRight,
 } from 'lucide-react';
-import type { businesses } from '@/lib/db/schema';
+import type { CurrentBusiness } from '@/lib/auth/current-business';
 import { businessProfileSchema, type BusinessProfileInput } from '@/lib/validations/business';
 import { saveBusinessProfile } from '@/lib/actions/business/save-business-profile';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';
@@ -24,7 +24,7 @@ import {
 } from './business-profile-sections';
 
 export interface BusinessProfileFormProps {
-  business: typeof businesses.$inferSelect | null;
+  business: CurrentBusiness | null;
   currentFyLabel: string;
   onSwitchTab?: (tab: string) => void;
   identityLocked?: boolean;

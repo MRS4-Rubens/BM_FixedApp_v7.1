@@ -88,6 +88,16 @@ describe('PERF-004: Request-scoped deduplication in render pass', () => {
     }));
   });
 
+  it('omits the owner payment reference from the business data used by staff pages', async () => {
+    if (!state.userRow) throw new Error('Expected a dummy workspace member');
+    state.userRow.role = 'staff';
+
+    const business = await getCurrentBusiness();
+
+    expect(business?.id).toBe('biz-1');
+    expect(business).not.toHaveProperty('active_utr_no');
+  });
+
   it('layout + page in ONE render share one session, one users and one businesses query', async () => {
     // Layout simulation: concurrent user + admin check, then business lookup
     const [layoutUser, isAdmin] = await Promise.all([

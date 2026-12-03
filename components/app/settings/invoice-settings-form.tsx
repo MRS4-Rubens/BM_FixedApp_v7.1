@@ -5,7 +5,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { invoiceSettingsSchema, InvoiceSettingsInput } from '@/lib/validations/invoice-settings';
 import { saveInvoiceSettings } from '@/lib/actions/invoices/save-invoice-settings';
-import type { businesses } from '@/lib/db/schema';
+import type { CurrentBusiness } from '@/lib/auth/current-business';
 import { validateInvoiceNumberFormat, resolveInvoiceNumber, getResetGranularity } from '@/lib/invoices/number-format';
 import { CREDIT_NOTE_NUMBER_MAX_LENGTH, formatCreditNoteNumber } from '@/lib/invoices/credit-note-prefix';
 import { cn } from '@/lib/utils';
@@ -54,7 +54,7 @@ import {
 } from '@/lib/invoices/quantity-format';
 
 interface InvoiceSettingsFormProps {
-  business: typeof businesses.$inferSelect | null;
+  business: CurrentBusiness | null;
   currentFyLabel: string;
   signatureDataUri?: string | null;
   isOwner?: boolean;

@@ -87,6 +87,8 @@ interface InvoiceDetailProps {
     subscription_plan?: string | null
     subscription_status?: string | null
     trial_ends_at?: Date | string | null
+    subscription_activated_at?: Date | string | null
+    subscription_ends_at?: Date | string | null
     upi_id?: string | null
     [key: string]: unknown
   } | null
