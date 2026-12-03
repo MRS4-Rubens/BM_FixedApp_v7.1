@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { AuthRouteKind } from '@/lib/auth/auth-path';
 import { enforceRateLimit } from '@/lib/rate-limit/enforce';
 import {
   loginEmailLimiter,
@@ -29,98 +30,75 @@ const DEFAULT_LIMITERS: AuthLimiters = {
   recoveryEmail: recoveryEmailLimiter,
 };
 
+const IP_LIMITS = {
+  login: { limiter: 'loginIp', policy: 'fail-open', scope: 'auth-login-ip' },
+  signup: { limiter: 'signupIp', policy: 'fail-closed', scope: 'auth-signup' },
+  recovery: { limiter: 'recoveryIp', policy: 'fail-closed', scope: 'auth-recovery-ip' },
+} as const;
+
+const EMAIL_LIMITS = {
+  login: 'loginEmail',
+  recovery: 'recoveryEmail',
+} as const;
+
 /** SHA-256 (first 32 hex chars) of the trimmed, lower-cased e-mail: stable key, no PII in Redis. */
 export function hashEmailForRateLimit(email: string): string {
   const normalized = email.trim().toLowerCase();
   return createHash('sha256').update(normalized).digest('hex').slice(0, 32);
 }
 
-export async function enforceLoginRateLimit(
-  args: { ip: string; email: string | null },
-  limiters?: AuthLimiters
+export async function enforceAuthIpRateLimit(
+  kind: AuthRouteKind,
+  ip: string,
+  limiters: AuthLimiters = DEFAULT_LIMITERS,
 ): Promise<AuthRateLimitResult> {
-  const activeLimiters = limiters ?? DEFAULT_LIMITERS;
-
-  // 1. Enforce IP limiter first (policy: fail-open)
-  const ipOutcome = await enforceRateLimit({
-    limiter: activeLimiters.loginIp,
-    identifier: `login:ip:${args.ip}`,
-    policy: 'fail-open',
-    scope: 'auth-login-ip',
+  const { limiter, policy, scope } = IP_LIMITS[kind];
+  const outcome = await enforceRateLimit({
+    limiter: limiters[limiter],
+    identifier: `${kind}:ip:${ip}`,
+    policy,
+    scope,
   });
-  if (!ipOutcome.allowed) {
-    return { allowed: false, reason: ipOutcome.reason, retryAfterSeconds: ipOutcome.retryAfterSeconds };
-  }
-
-  // 2. If IP passes and email is provided, enforce email limiter
-  if (args.email) {
-    const hash = hashEmailForRateLimit(args.email);
-    const emailOutcome = await enforceRateLimit({
-      limiter: activeLimiters.loginEmail,
-      identifier: `login:email:${hash}`,
-      policy: 'fail-open',
-      scope: 'auth-login-email',
-    });
-    if (!emailOutcome.allowed) {
-      return { allowed: false, reason: emailOutcome.reason, retryAfterSeconds: emailOutcome.retryAfterSeconds };
-    }
-  }
-
-  return { allowed: true };
+  return outcome.allowed ? { allowed: true } : outcome;
 }
 
-export async function enforceSignupRateLimit(
-  args: { ip: string },
-  limiters?: AuthLimiters
+export async function enforceAuthEmailRateLimit(
+  kind: keyof typeof EMAIL_LIMITS,
+  email: string | null,
+  limiters: AuthLimiters = DEFAULT_LIMITERS,
 ): Promise<AuthRateLimitResult> {
-  const activeLimiters = limiters ?? DEFAULT_LIMITERS;
+  if (!email) return { allowed: true };
 
-  // Policy: fail-closed
-  const ipOutcome = await enforceRateLimit({
-    limiter: activeLimiters.signupIp,
-    identifier: `signup:ip:${args.ip}`,
-    policy: 'fail-closed',
-    scope: 'auth-signup',
+  const outcome = await enforceRateLimit({
+    limiter: limiters[EMAIL_LIMITS[kind]],
+    identifier: `${kind}:email:${hashEmailForRateLimit(email)}`,
+    policy: IP_LIMITS[kind].policy,
+    scope: `auth-${kind}-email`,
   });
-  if (!ipOutcome.allowed) {
-    return { allowed: false, reason: ipOutcome.reason, retryAfterSeconds: ipOutcome.retryAfterSeconds };
-  }
+  return outcome.allowed ? { allowed: true } : outcome;
+}
 
-  return { allowed: true };
+export async function enforceLoginRateLimit(
+  args: { ip: string; email: string | null },
+  limiters?: AuthLimiters,
+): Promise<AuthRateLimitResult> {
+  const ip = await enforceAuthIpRateLimit('login', args.ip, limiters);
+  return ip.allowed ? enforceAuthEmailRateLimit('login', args.email, limiters) : ip;
+}
+
+export function enforceSignupRateLimit(
+  args: { ip: string },
+  limiters?: AuthLimiters,
+): Promise<AuthRateLimitResult> {
+  return enforceAuthIpRateLimit('signup', args.ip, limiters);
 }
 
 export async function enforceRecoveryRateLimit(
   args: { ip: string; email: string | null },
-  limiters?: AuthLimiters
+  limiters?: AuthLimiters,
 ): Promise<AuthRateLimitResult> {
-  const activeLimiters = limiters ?? DEFAULT_LIMITERS;
-
-  // 1. Enforce IP limiter first (policy: fail-closed)
-  const ipOutcome = await enforceRateLimit({
-    limiter: activeLimiters.recoveryIp,
-    identifier: `recovery:ip:${args.ip}`,
-    policy: 'fail-closed',
-    scope: 'auth-recovery-ip',
-  });
-  if (!ipOutcome.allowed) {
-    return { allowed: false, reason: ipOutcome.reason, retryAfterSeconds: ipOutcome.retryAfterSeconds };
-  }
-
-  // 2. If IP passes and email is provided, enforce email limiter
-  if (args.email) {
-    const hash = hashEmailForRateLimit(args.email);
-    const emailOutcome = await enforceRateLimit({
-      limiter: activeLimiters.recoveryEmail,
-      identifier: `recovery:email:${hash}`,
-      policy: 'fail-closed',
-      scope: 'auth-recovery-email',
-    });
-    if (!emailOutcome.allowed) {
-      return { allowed: false, reason: emailOutcome.reason, retryAfterSeconds: emailOutcome.retryAfterSeconds };
-    }
-  }
-
-  return { allowed: true };
+  const ip = await enforceAuthIpRateLimit('recovery', args.ip, limiters);
+  return ip.allowed ? enforceAuthEmailRateLimit('recovery', args.email, limiters) : ip;
 }
 
 export function rateLimitUserMessage(result: Extract<AuthRateLimitResult, { allowed: false }>): string {

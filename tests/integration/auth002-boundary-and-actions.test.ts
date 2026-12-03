@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
   signUpResponse: { data: { user: { id: 'usr_456', name: 'User 2', email: 'user2@example.com' }, token: 'tok_abc' }, error: null } as unknown,
   signInThrows: null as unknown,
   ensureAppUserMock: vi.fn(),
+  forwarded: vi.fn(),
   clientIp: '127.0.0.1',
 }));
 
@@ -57,9 +58,8 @@ vi.mock('@/lib/auth/server', () => ({
     handler: () => ({
       GET: vi.fn(async (req: Request) => new Response(JSON.stringify({ status: 'ok', url: req.url }), { status: 200 })),
       POST: vi.fn(async (req: Request) => {
-        // Echoes request.json() to prove request body stream was NOT consumed by rate limit guard
-        const body = (await req.json()) as unknown;
-        return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+        state.forwarded(req);
+        return new Response(await req.text(), { status: 200 });
       }),
     }),
     signIn: {
@@ -111,6 +111,104 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
   });
 
   describe('Route Boundary Guard (/api/auth/[...path])', () => {
+    const maxBodyBytes = 16 * 1024;
+
+    function postStream(
+      path: string[],
+      body: ReadableStream<Uint8Array>,
+      headers: HeadersInit = {},
+      pathname = path.join('/'),
+    ) {
+      const init = { method: 'POST', body, headers, duplex: 'half' };
+      const request = new Request('https://ci.example.invalid/api/auth/' + pathname, init);
+      return POST(request, { params: Promise.resolve({ path }) });
+    }
+
+    it.each([
+      { path: ['sign-in', 'email'], bucket: 'login', attempts: 30, pathname: 'sign%2Din/email' },
+      { path: ['sign-up', 'email'], bucket: 'signup', attempts: 3, pathname: 'sign-up/email' },
+      { path: ['reset-password'], bucket: 'recovery', attempts: 10, pathname: 'reset-password' },
+    ])('checks the $bucket IP bucket before reading even one body chunk', async ({ path, bucket, attempts, pathname }) => {
+      state.counts.set(bucket + ':ip:' + state.clientIp, attempts);
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.close());
+      const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+      const response = await postStream(path, body, {}, pathname);
+
+      expect(response.status).toBe(429);
+      expect(response.headers.get('Retry-After')).toBeTruthy();
+      expect(pull).not.toHaveBeenCalled();
+      expect(state.forwarded).not.toHaveBeenCalled();
+      expect([...state.counts]).toEqual([[bucket + ':ip:' + state.clientIp, attempts + 1]]);
+    });
+
+    it('rejects a declared oversized body without reading or forwarding it', async () => {
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.close());
+      const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+      const response = await postStream(['sign-out'], body, { 'content-length': String(maxBodyBytes + 1) });
+
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+      expect(pull).not.toHaveBeenCalled();
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, '1'])('counts streamed bytes even with absent or understated length (%s)', async (length) => {
+      const chunk = new TextEncoder().encode('é'.repeat(maxBodyBytes / 4 + 1));
+      const cancel = vi.fn();
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.enqueue(chunk));
+      const body = new ReadableStream({ pull, cancel }, { highWaterMark: 0 });
+      const headers: HeadersInit = length === undefined ? {} : { 'content-length': length };
+      const response = await postStream(['sign-in', 'email'], body, headers);
+
+      expect(response.status).toBe(413);
+      expect(pull).toHaveBeenCalledTimes(2);
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(state.forwarded).not.toHaveBeenCalled();
+      expect([...state.counts]).toEqual([['login:ip:' + state.clientIp, 1]]);
+    });
+
+    it('preserves accepted bytes and headers at the inclusive size limit', async () => {
+      const json = '{ "email": "guest@example.com" }';
+      const payload = json.padEnd(maxBodyBytes, ' ');
+      const bytes = new TextEncoder().encode(payload);
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.subarray(0, 8));
+          controller.enqueue(bytes.subarray(8));
+          controller.close();
+        },
+      });
+      const response = await postStream(['sign-in', 'email'], body, {
+        'content-type': 'application/json; charset=utf-8',
+        cookie: 'fixture=dummy',
+        origin: 'https://ci.example.invalid',
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(payload);
+      expect(state.forwarded).toHaveBeenCalledOnce();
+      const [forwarded] = state.forwarded.mock.calls[0] as [Request];
+      expect(forwarded.headers.get('origin')).toBe('https://ci.example.invalid');
+      expect(forwarded.headers.get('cookie')).toBe('fixture=dummy');
+      expect(forwarded.url).toBe('https://ci.example.invalid/api/auth/sign-in/email');
+      expect([...state.counts]).toEqual([
+        ['login:ip:' + state.clientIp, 1],
+        ['login:email:' + hashEmailForRateLimit('guest@example.com'), 1],
+      ]);
+    });
+
+    it('rejects a broken stream without sending partial data to Neon', async () => {
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new Error('fixture stream closed'));
+        },
+      }, { highWaterMark: 0 });
+      const response = await postStream(['sign-out'], body);
+
+      expect(response.status).toBe(400);
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
     it('rate-limits 20 POSTs to /api/auth/sign-in/email: first 10 pass, later return 429 with Retry-After and code', async () => {
       const email = 'target@example.com';
       const results: Response[] = [];
