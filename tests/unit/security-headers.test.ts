@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   buildAppCspPolicy,
   buildSecurityHeaderRules,
-  buildSentryCspReportUri,
   CSP_MODE,
   parseSentryDsn,
   parseStorageOrigins,
@@ -12,17 +11,14 @@ const MOCK_DSN = 'https://abc123def456@o999999.ingest.sentry.io/1234567';
 const MOCK_STORAGE = 'https://s3.ap-northeast-1.idrivee2.com';
 
 describe('Security Headers & CSP (SEC-001)', () => {
-  it('(1) sets the global headers and disables referrers from the password reset page', () => {
+  it('(1) sets global headers and disables referrers and caching for reset and invite routes', () => {
     const rules = buildSecurityHeaderRules({
       isProduction: true,
       sentryDsn: MOCK_DSN,
       storageEndpoint: MOCK_STORAGE,
     });
 
-    expect(rules).toHaveLength(2);
-    expect(rules[1]).toMatchObject({
-      source: '/reset-password',
-    });
+    expect(rules.map(({ source }) => source)).toEqual(['/:path*', '/reset-password', '/invite/:path*']);
     const globalRule = rules[0];
     expect(globalRule.source).toBe('/:path*');
 
@@ -40,13 +36,15 @@ describe('Security Headers & CSP (SEC-001)', () => {
       "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
     );
     expect(headerMap.get('Content-Security-Policy-Report-Only')).toBeTruthy();
-    const resetHeaders = new Map(rules[1].headers.map(({ key, value }) => [key, value]));
-    expect(resetHeaders.get('Referrer-Policy')).toBe('no-referrer');
-    expect(resetHeaders.get('Cache-Control')).toBe('private, no-store');
-    expect(resetHeaders.get('Content-Security-Policy')).toBe(headerMap.get('Content-Security-Policy'));
-    const globalReportPolicy = headerMap.get('Content-Security-Policy-Report-Only');
-    expect(globalReportPolicy).toContain('report-uri');
-    expect(resetHeaders.get('Content-Security-Policy-Report-Only')).toBe(globalReportPolicy?.split('; report-uri ')[0]);
+    for (const route of rules.slice(1)) {
+      const sensitiveHeaders = new Map([...globalRule.headers, ...route.headers].map(({ key, value }) => [key, value]));
+      expect(sensitiveHeaders.get('Referrer-Policy')).toBe('no-referrer');
+      expect(sensitiveHeaders.get('Cache-Control')).toBe('private, no-store');
+      expect(sensitiveHeaders.get('Content-Security-Policy')).toBe(headerMap.get('Content-Security-Policy'));
+      expect(sensitiveHeaders.get('Content-Security-Policy-Report-Only')).toBe(
+        headerMap.get('Content-Security-Policy-Report-Only')
+      );
+    }
   });
 
   it('(2) isProduction: false omits HSTS and report-uri, and includes unsafe-eval and dev websockets', () => {
@@ -105,7 +103,7 @@ describe('Security Headers & CSP (SEC-001)', () => {
     expect(policy).toContain("base-uri 'self'");
     expect(policy).toContain("form-action 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
-    expect(policy).toContain('report-uri https://o999999.ingest.sentry.io/api/1234567/security/?');
+    expect(policy).not.toMatch(/\breport-(?:uri|to)\b/);
 
     // Negative hygiene checks
     expect(policy).not.toMatch(/(^|\s)\*(?!\.)/); // No bare wildcard '*'
@@ -113,7 +111,7 @@ describe('Security Headers & CSP (SEC-001)', () => {
     expect(policy).not.toContain("'unsafe-eval'");
   });
 
-  it('(4) parseSentryDsn and buildSentryCspReportUri handle regional, self-hosted, and invalid DSNs', () => {
+  it('(4) parseSentryDsn handles regional, self-hosted, and invalid DSNs', () => {
     // Standard SaaS DSN
     const dsn1 = 'https://PUBKEY@o123.ingest.sentry.io/456';
     expect(parseSentryDsn(dsn1)).toEqual({
@@ -122,10 +120,6 @@ describe('Security Headers & CSP (SEC-001)', () => {
       pathPrefix: '',
       projectId: '456',
     });
-    expect(buildSentryCspReportUri(dsn1, 'production')).toBe(
-      'https://o123.ingest.sentry.io/api/456/security/?sentry_key=PUBKEY&sentry_environment=production'
-    );
-
     // Regional (DE) DSN
     const dsn2 = 'https://PUBKEY@o123.ingest.de.sentry.io/456';
     expect(parseSentryDsn(dsn2)?.origin).toBe('https://o123.ingest.de.sentry.io');
@@ -138,17 +132,12 @@ describe('Security Headers & CSP (SEC-001)', () => {
       pathPrefix: '/prefix/sub',
       projectId: '789',
     });
-    expect(buildSentryCspReportUri(dsn3, 'staging')).toBe(
-      'https://sentry.mycorp.com/prefix/sub/api/789/security/?sentry_key=PUBKEY&sentry_environment=staging'
-    );
-
     // Invalid / empty / non-numeric project IDs
     expect(parseSentryDsn(undefined)).toBeNull();
     expect(parseSentryDsn('')).toBeNull();
     expect(parseSentryDsn('not-a-url')).toBeNull();
     expect(parseSentryDsn('https://PUBKEY@sentry.io/not-a-number')).toBeNull();
     expect(parseSentryDsn('https://@sentry.io/123')).toBeNull();
-    expect(buildSentryCspReportUri('invalid', 'production')).toBeNull();
   });
 
   it('(5) parseStorageOrigins handles with scheme, without scheme, trailing slash, with port, and garbage', () => {
@@ -203,9 +192,7 @@ describe('Security Headers & CSP (SEC-001)', () => {
     expect(reportOnlyHeaders).toHaveLength(0);
     expect(cspHeaders[0].value).toContain("default-src 'self'");
     expect(cspHeaders[0].value).toContain("frame-ancestors 'none'");
-    expect(enforceRules[1].headers.filter(({ key }) => key.startsWith('Content-Security-Policy'))).toEqual([
-      { key: 'Content-Security-Policy', value: cspHeaders[0].value.split('; report-uri ')[0] },
-    ]);
+    expect(cspHeaders[0].value).not.toMatch(/\breport-(?:uri|to)\b/);
   });
 
   it('(7) No header value contains newlines or non-ASCII characters', () => {

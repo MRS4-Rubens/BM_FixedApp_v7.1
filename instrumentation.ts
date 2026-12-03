@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/nextjs';
 import { resolveSentryRuntimeConfig } from './lib/observability/sentry-config';
-import { scrubSentryEvent } from './lib/observability/sentry-redaction';
+import { sentryRedactionHooks } from './lib/observability/sentry-redaction';
 
 // ARCH-005: config entry point; allowed to read process.env directly (see ARCHITECTURE.md).
 function initSentry(runtime: 'nodejs' | 'edge'): void {
@@ -20,8 +20,7 @@ function initSentry(runtime: 'nodejs' | 'edge'): void {
     tracesSampleRate: config.tracesSampleRate,
     sendDefaultPii: false,
     initialScope: { tags: { runtime } },
-    beforeSend: (event) => scrubSentryEvent(event),
-    beforeSendTransaction: (event) => scrubSentryEvent(event),
+    ...sentryRedactionHooks,
   });
 }
 

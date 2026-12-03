@@ -81,6 +81,20 @@ describe('logger-sentry (ARCH-005)', () => {
     consoleSpy.mockRestore();
   });
 
+  it('redacts invitation URLs and bare tokens from log lines and warning breadcrumbs', () => {
+    const token = 'Invite_dUmMy-'.padEnd(43, 'x');
+    const url = 'https://ci.example.invalid/invite/' + token;
+    const cause = Object.assign(new Error(url), { name: token, code: token });
+    logError('team-invite-email', new Error('Cannot send ' + url, { cause }), { url, [url]: token });
+    logWarn('team-invite-email', url);
+
+    const errorLine = consoleSpy.mock.calls[0]?.[0];
+    expect(errorLine).toContain('/invite/[redacted]');
+    expect(errorLine).not.toContain(token);
+    expect(consoleWarnSpy.mock.calls[0]?.[0]).not.toContain(token);
+    expect(JSON.stringify(vi.mocked(Sentry.addBreadcrumb).mock.calls)).not.toContain(token);
+  });
+
   it('SEC-006: logError scrubs PII in meta and outputs single-line JSON without unescaped newlines', () => {
     const error = new Error('Payment processing failed');
     logError('invoices:payment', error, {

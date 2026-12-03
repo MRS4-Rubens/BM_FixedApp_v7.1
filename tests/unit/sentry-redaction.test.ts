@@ -5,6 +5,7 @@ import {
   scrubSentryEvent,
   scrubString,
   scrubValue,
+  sentryRedactionHooks,
 } from '@/lib/observability/sentry-redaction';
 
 describe('sentry-redaction (ARCH-005)', () => {
@@ -77,6 +78,41 @@ describe('sentry-redaction (ARCH-005)', () => {
   it('keeps the word Bearer while scrubbing the token value', () => {
     const header = 'Bearer secret-jwt-or-api-token-value';
     expect(scrubString(header)).toBe('Bearer [redacted]');
+  });
+
+  it('masks invitation credentials in raw, escaped and encoded URLs', () => {
+    const token = 'Invite_dUmMy-'.padEnd(43, 'x');
+    const path = '/invite/' + token + '/continue?mode=login';
+    expect(scrubString('https://ci.example.invalid' + path)).toBe(
+      'https://ci.example.invalid/invite/[redacted]/continue?mode=login'
+    );
+    expect(scrubString(path.replaceAll('/', '\\/'))).toBe(
+      '\\/invite\\/[redacted]\\/continue?mode=login'
+    );
+    const encodedToken = [...token].map((character) => '%' + character.charCodeAt(0).toString(16)).join('');
+    expect(scrubString('%2Finvite%2F' + encodedToken + '%2Fcontinue')).toBe('%2Finvite%2F[redacted]%2Fcontinue');
+    expect(scrubString('provider echoed ' + token)).toBe('provider echoed [redacted]');
+    expect(scrubString('/invite/[token]/continue')).toBe('/invite/[token]/continue');
+  });
+
+  it('keeps invitation credentials out of telemetry payloads including nested map keys', () => {
+    const token = 'Invite_dUmMy-'.padEnd(43, 'x');
+    const path = '/invite/' + token;
+    const fixture = {
+      request: { url: 'https://ci.example.invalid' + path },
+      breadcrumbs: [{ data: { to: path } }],
+      spans: [{ description: 'GET ' + path, data: { [path]: 1 } }],
+      exception: { values: [{ value: 'Invalid invitation ' + token }] },
+      body: 'Navigated to ' + path,
+      attributes: { 'http.target': path },
+      sdkProcessingMetadata: { dynamicSamplingContext: { transaction: path } },
+    };
+    for (const hook of Object.values(sentryRedactionHooks)) {
+      const scrubbed = hook(fixture);
+      expect(scrubbed).not.toBeNull();
+      expect(JSON.stringify(scrubbed)).not.toContain(token);
+      expect(scrubbed?.spans[0]?.data).toEqual({ '/invite/[redacted]': 1 });
+    }
   });
 
   it('terminates on circular references and depth overflow without infinite loop', () => {
