@@ -73,6 +73,9 @@ export const businesses = pgTable('businesses', {
   check('businesses_gst_filing_frequency_valid', sql`${table.gst_filing_frequency} IS NULL OR ${inList(table.gst_filing_frequency, GST_FILING_FREQUENCIES)}`)
 ]);
 
+/** Workspace business data. The active payment reference belongs to owner billing. */
+export type CurrentBusiness = Omit<typeof businesses.$inferSelect, 'active_utr_no'>;
+
 // MVP supports one row in this table (single business/GSTIN), but the schema itself is not artificially restricted to one row, so multi-business support is possible later without a schema rewrite.
 
 export const businessesRelations = relations(businesses, ({ many }) => ({

@@ -1,8 +1,8 @@
 import { getCurrentAppUser } from '@/lib/auth/session';
 import { getRequestSession } from '@/lib/auth/request-session';
-import { getCurrentBusiness } from '@/lib/auth/current-business';
+import { getCurrentBusiness, getCurrentBusinessPaymentReference } from '@/lib/auth/current-business';
 import { db } from '@/lib/db/client';
-import { businesses, subscriptionRequests, users, invoices, customers, products } from '@/lib/db/schema';
+import { subscriptionRequests, users, invoices, customers, products } from '@/lib/db/schema';
 import { eq, desc, sql } from 'drizzle-orm';
 import { SettingsClient } from '@/components/app/settings/settings-client';
 import { redirect } from 'next/navigation';
@@ -71,7 +71,7 @@ export default async function SettingsPage({
       usageStats.currentMonthLabel = monthRange.label;
 
       const [
-        activePaymentRows,
+        paymentReference,
         historyRows,
         invoicesMonthRes,
         invoicesTotalRes,
@@ -79,9 +79,7 @@ export default async function SettingsPage({
         customersRes,
         productsRes,
       ] = await Promise.all([
-        canViewBilling
-          ? db.select({ reference: businesses.active_utr_no }).from(businesses).where(eq(businesses.id, business.id)).limit(1)
-          : [],
+        canViewBilling ? getCurrentBusinessPaymentReference() : null,
         canViewBilling ? db
           .select({
             id: subscriptionRequests.id,
@@ -121,7 +119,7 @@ export default async function SettingsPage({
           .where(eq(products.business_id, business.id)),
       ]);
 
-      activePaymentReference = activePaymentRows[0]?.reference ?? null;
+      activePaymentReference = paymentReference;
       subscriptionHistory = historyRows;
 
       usageStats.invoicesThisMonth = invoicesMonthRes;

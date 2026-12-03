@@ -12,7 +12,7 @@ import {
   ReceiptText,
   ArrowRight,
 } from 'lucide-react';
-import type { CurrentBusiness } from '@/lib/auth/current-business';
+import type { CurrentBusiness } from '@/lib/db/schema';
 import { businessProfileSchema, type BusinessProfileInput } from '@/lib/validations/business';
 import { saveBusinessProfile } from '@/lib/actions/business/save-business-profile';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';

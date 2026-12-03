@@ -72,7 +72,7 @@ vi.mock('@/lib/db/client', () => ({
 
 // Import subject-under-test modules after mocks are installed
 import { getCurrentAppUser, requireSession } from '@/lib/auth/session';
-import { getCurrentBusiness } from '@/lib/auth/current-business';
+import { getCurrentBusiness, getCurrentBusinessPaymentReference } from '@/lib/auth/current-business';
 import { isPlatformAdmin } from '@/lib/auth/admin';
 
 describe('PERF-004: Request-scoped deduplication in render pass', () => {
@@ -96,6 +96,13 @@ describe('PERF-004: Request-scoped deduplication in render pass', () => {
 
     expect(business?.id).toBe('biz-1');
     expect(business).not.toHaveProperty('active_utr_no');
+    expect(await getCurrentBusinessPaymentReference()).toBeNull();
+    expect(state.selectCount.businesses).toBe(1);
+  });
+
+  it('reads the active payment reference separately for the owner', async () => {
+    expect(await getCurrentBusinessPaymentReference()).toBe('DUMMY-OWNER-PAYMENT-REFERENCE');
+    expect(await getCurrentBusiness()).not.toHaveProperty('active_utr_no');
   });
 
   it('layout + page in ONE render share one session, one users and one businesses query', async () => {

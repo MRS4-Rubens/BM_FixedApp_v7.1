@@ -21,7 +21,7 @@ import { AccountDataSection } from './account-data-section';
 import { TeamTab } from './team-tab/team-tab';
 import { NotificationsTab } from './notifications-tab/notifications-tab';
 import { useCurrentUserRole } from '@/components/app/current-user-role';
-import type { CurrentBusiness } from '@/lib/auth/current-business';
+import type { CurrentBusiness } from '@/lib/db/schema';
 import type { AppRole } from '@/lib/auth/rbac';
 
 interface SettingsClientProps {

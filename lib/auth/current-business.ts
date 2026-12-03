@@ -1,10 +1,11 @@
 import { cache } from 'react';
 import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
-import { businesses } from '@/lib/db/schema';
+import { businesses, type CurrentBusiness } from '@/lib/db/schema';
+import { isOwnerRole } from '@/lib/auth/rbac';
 import { getCurrentAppUser } from '@/lib/auth/session';
 
-export type CurrentBusiness = Omit<typeof businesses.$inferSelect, 'active_utr_no'>;
+export type { CurrentBusiness } from '@/lib/db/schema';
 
 const workspaceColumns = {
   id: businesses.id,
@@ -52,5 +53,18 @@ export const getCurrentBusiness = cache(async (): Promise<CurrentBusiness | null
   if (!user.business_id) return null;
   const [row] = await db.select(workspaceColumns).from(businesses).where(eq(businesses.id, user.business_id)).limit(1);
   return row ?? null;
+});
+
+/** Use only for owner billing; ordinary workspace pages share the public-to-members projection above. */
+export const getCurrentBusinessPaymentReference = cache(async (): Promise<string | null> => {
+  const user = await getCurrentAppUser();
+  if (!user.business_id || !isOwnerRole(user.role)) return null;
+
+  const [row] = await db
+    .select({ active_utr_no: businesses.active_utr_no })
+    .from(businesses)
+    .where(eq(businesses.id, user.business_id))
+    .limit(1);
+  return row?.active_utr_no ?? null;
 });
 
