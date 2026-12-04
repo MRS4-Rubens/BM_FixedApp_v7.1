@@ -64,7 +64,7 @@ One launch-prep branch, one review, one PR. Never commit to `main` directly.
   - Sentry ignores errors from `/ping` and `/health-db`. Do **not** filter "Failed to fetch" until the month-1 review.
 - [x] **2.5 Cron routes reply first:** *(done: L2 PR; schedules in `lib/cron/schedules.ts`, workflow `run-cron-now.yml`)* both `app/api/cron/*` routes check the secret, reply **202** immediately, then run the work with `after()`. The archive job stays inside `Sentry.withMonitor`; **remove** `Sentry.withMonitor` from daily-notifications. Delete the crons from `vercel.json`. Add a manual GitHub workflow "Run cron now".
 - [x] **2.6 Bell Option C** *(done: PR #68)* in `components/app/notifications/notification-bell.tsx` (replace `REFRESH_MS = 120_000`).
-- [x] **2.7 Backup workflow** `.github/workflows/backup-db.yml` *(done: L5)*: 21:00 UTC (02:30 IST) + manual button; Postgres 18 `pg_dump` (custom format, compressed; checked to contain `invoices`) → encrypt (gpg AES-256) with `BACKUP_ENCRYPTION_PASSPHRASE` → upload to `bizfolio-backups` under `daily/` (+ `weekly/` on Sundays) → prune to 7 daily + 4 weekly. **Off until the variable `BACKUPS_ENABLED=true`** is set (section 7); once on, a missing secret fails the run. Restore steps are in the workflow header.
+- [x] **2.7 Backup workflow** `.github/workflows/backup-db.yml` *(done: L5)*: automatic at 21:00 UTC (02:30 IST), with owner-only manual runs from `main`. Postgres 18 `pg_dump` (custom format, compressed and checked for `invoices`) → encrypt (gpg AES-256) with `PRODUCTION_BACKUP_ENCRYPTION_PASSPHRASE` → upload to `bizfolio-backups` under `daily/` (+ `weekly/` on Sundays) → prune to 7 daily + 4 weekly. Set `BACKUPS_ENABLED=true` to enable the job (section 7). A missing secret fails the enabled run. Restore steps are in the workflow header.
 - [x] **2.8 E2E workflow rewrite** `.github/workflows/e2e.yml` *(done: L5)*: build + `next start` on the runner (`http://localhost:3000`); Neon test database + its Neon Auth (new secret `E2E_NEON_AUTH_BASE_URL`); `E2E_VERIFY_MODE=db`; removed the Vercel preview lookup, trusted-domain script, `E2E_VERCEL_BYPASS_SECRET` and Mailosaur; every PR + manual button; fork-PR guard kept; fake Cloudflare/Brevo/IDrive keys. Redis: **local Redis + serverless-redis-http** service containers (empty every run) behind `scripts/ci/upstash-local-proxy.ts`, which removes the Upstash-only `allow-key-locking` script flag (PR #76). `lib/env.ts` accepts its `http://localhost` address only when validation is skipped, never on Render. The runner app sets `SKIP_ENV_VALIDATION=1` because production validation rejects `http://localhost` (never possible on Render).
 - [x] **2.9 E-mail provider swap:** *(done: L3 PR; `lib/email/mailer.ts`, Brevo HTTPS API)* Resend → **Brevo web API** in `lib/email/resend.ts` / `send-customer-email.ts`; rename env vars (e.g. `BREVO_API_KEY`, `EMAIL_FROM`).
 - [x] **2.10 Brand clean-up:** *(done: L2 PR; production now refuses to boot without `NEXT_PUBLIC_SUPPORT_EMAIL`)* `lib/config/contact.ts` fallback `support@billmatrix.in`; `.env.example` "Bill Matrix" → Invoice BizFolio, matching section 4 (fake values only).
@@ -226,13 +226,21 @@ One launch-prep branch, one review, one PR. Never commit to `main` directly.
 
 In Settings → Environments → `production-migrations`, set the environment secret `PRODUCTION_MIGRATION_DATABASE_URL` to the direct production URL for the migration role. Allow deployments from `main` only and require approval from the designated reviewer.
 
+In Settings → Environments → `production-backups`, allow only the branch `main` and leave required reviewers unset for automatic backups. Save these six secrets in that environment. Use the [backup cutover procedure](DEPLOYMENT.md#production-backup-access-and-cutover) when moving from the old repository secrets.
+
+| Environment secret | Value |
+|---|---|
+| `PRODUCTION_BACKUP_DATABASE_URL_UNPOOLED` | Direct production URL for the read-only `bizfolio_backup` role on `neondb` |
+| `PRODUCTION_BACKUP_ENCRYPTION_PASSPHRASE` | Existing passphrase, at least 32 characters, kept in the production password manager |
+| `PRODUCTION_BACKUP_S3_ENDPOINT` | HTTPS IDrive e2 endpoint for the backup bucket |
+| `PRODUCTION_BACKUP_S3_REGION` | Backup bucket region |
+| `PRODUCTION_BACKUP_S3_ACCESS_KEY_ID` | Key ID for the backup bucket |
+| `PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY` | Matching access key secret for the backup bucket |
+
 Set the repository secrets and variables below in Settings → Secrets and variables → Actions.
 
 | Name | Type | Points to | Used by |
 |---|---|---|---|
-| `BACKUP_DATABASE_URL_UNPOOLED` | Secret | **Prod** direct URL for the read-only `bizfolio_backup` role on `neondb` | Backup workflow |
-| `BACKUP_ENCRYPTION_PASSPHRASE` | Secret | — (≥ 32 characters; also in password manager: without it backups can't be opened) | Backup workflow |
-| `BACKUP_S3_ENDPOINT` (`https://…idrivee2.com`), `BACKUP_S3_REGION`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | Secret | Backups bucket key | Backup workflow |
 | `BACKUP_S3_BUCKET` (optional, default `bizfolio-backups`), `BACKUPS_ENABLED=true` (**only from section 7**) | Variable | — | Backup workflow |
 | `CRON_SECRET` + `CRON_APP_URL` (`https://<name>.onrender.com`) | Secret | **Prod** value after the switch | Manual "Run cron now" workflow (`run-cron-now.yml`) |
 | `E2E_STAGING_DATABASE_URL` (pooled), `E2E_STAGING_DATABASE_URL_UNPOOLED` (direct), `E2E_NEON_AUTH_BASE_URL` | Secret | **Test** Neon project | E2E (app on the runner + tests) |
@@ -317,7 +325,7 @@ Do this in one sitting, in order. Each step has a proof check.
 - [ ] **7.8b** Before announcing the launch or resuming scheduled jobs, repeat the password-reset smoke test from section 6 on production with an account and inbox you control. Check the Render link, old and new passwords, link reuse, and rejection of an earlier session after the cache expires (up to five minutes). If a check fails, suspend the service and fix it before continuing.
 - [ ] **7.9** cron-job.org: update both headers to the **production** `CRON_SECRET` → **resume** both jobs. Proof: next run succeeds (or "Run now" → 202).
 - [ ] **7.10** GitHub: update the `CRON_SECRET` and `CRON_APP_URL` secrets for the manual cron workflow.
-- [ ] **7.11** Verify `BACKUP_DATABASE_URL_UNPOOLED` targets production `neondb` as the read-only `bizfolio_backup` role, then set the GitHub repository variable `BACKUPS_ENABLED=true`. Check that the first nightly run succeeds and creates a new encrypted archive in `bizfolio-backups`.
+- [ ] **7.11** Verify `PRODUCTION_BACKUP_DATABASE_URL_UNPOOLED` in `production-backups` targets production `neondb` as the read-only `bizfolio_backup` role, then set the GitHub repository variable `BACKUPS_ENABLED=true`. Check that the first nightly run succeeds and creates a new encrypted archive in `bizfolio-backups`.
 - [ ] **7.12** Sentry: resolve/delete test issues. Proof: no open issues tagged `test`.
 - [ ] **7.13** Local development: remove the Upstash values from your PC's `.env.local` (they are production now) and use the local Redis look-alike from `docs/e2e-staging-setup.md` section 4 instead.
 - [ ] **7.14** Invite the 2 shops; tell them to check spam for the first e-mail, mark **"Not spam"** and add the sender to contacts.
