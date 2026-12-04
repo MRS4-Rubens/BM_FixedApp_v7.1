@@ -12,8 +12,7 @@ import { scrubString } from '@/lib/observability/sentry-redaction';
  * only. Brevo is called over HTTPS (port 443): Render Free blocks SMTP ports 25/465/587.
  *
  * Differences from Resend, accepted for the pilot:
- *  - No documented idempotency key. Double sends are already prevented in the database (e-mail claims), so
- *    `options.idempotencyKey` is accepted but not sent.
+ *  - The adapter does not use provider-side idempotency. `options.idempotencyKey` is accepted for compatibility.
  *  - Brevo ignores standard headers such as List-Unsubscribe; only `X-…` custom headers are forwarded. The only
  *    sender that sets List-Unsubscribe (customer e-mails) is switched off (lib/config/features.ts).
  */
@@ -48,6 +47,7 @@ export interface MailSendOptions {
 export interface MailError {
   readonly name: string;
   readonly message: string;
+  readonly deliveryUncertain?: true;
 }
 
 export interface MailSendResult {
@@ -76,8 +76,15 @@ export function parseAddress(raw: string): BrevoAddress | null {
   return /^[^\s@<>,]+@[^\s@<>,]+\.[^\s@<>,]+$/.test(value) ? { email: value } : null;
 }
 
-function failure(name: string, message: string): MailSendResult {
-  return { data: null, error: { name, message: scrubString(message).slice(0, MAX_ERROR_TEXT_CHARS) } };
+function failure(name: string, message: string, deliveryUncertain = false): MailSendResult {
+  return {
+    data: null,
+    error: {
+      name,
+      message: scrubString(message).slice(0, MAX_ERROR_TEXT_CHARS),
+      ...(deliveryUncertain && { deliveryUncertain: true as const }),
+    },
+  };
 }
 
 type BuildOutcome = { readonly ok: true; readonly body: Record<string, unknown> } | { readonly ok: false; readonly error: MailError };
@@ -134,7 +141,12 @@ export function createBrevoMailer(apiKey: string, fetchImpl: typeof fetch = fetc
   return {
     emails: {
       async send(message: MailMessage): Promise<MailSendResult> {
-        const built = await buildBody(message);
+        let built: BuildOutcome;
+        try {
+          built = await buildBody(message);
+        } catch {
+          return failure('message_preparation_failed', 'The e-mail could not be prepared.');
+        }
         if (!built.ok) return failure(built.error.name, built.error.message);
         let response: Response;
         try {
@@ -146,7 +158,7 @@ export function createBrevoMailer(apiKey: string, fetchImpl: typeof fetch = fetc
           });
         } catch (error: unknown) {
           const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-          return failure(timedOut ? 'timeout' : 'network', timedOut ? 'E-mail provider timed out.' : 'E-mail provider request failed.');
+          return failure(timedOut ? 'timeout' : 'network', timedOut ? 'E-mail provider timed out.' : 'E-mail provider request failed.', true);
         }
 
         if (!response.ok) {
@@ -160,7 +172,10 @@ export function createBrevoMailer(apiKey: string, fetchImpl: typeof fetch = fetc
           } catch {
             // Non-JSON error body: keep the status code only.
           }
-          return failure(code, `Brevo rejected the e-mail (${response.status})${detail ? `: ${detail}` : ''}`);
+          // A timeout, conflict, or server error can follow an accepted send.
+          const deliveryUncertain = response.status < 400 || response.status >= 500
+            || response.status === 408 || response.status === 409 || code === 'duplicate_parameter';
+          return failure(code, `Brevo returned HTTP ${response.status}${detail ? `: ${detail}` : ''}`, deliveryUncertain);
         }
 
         let id = '';
