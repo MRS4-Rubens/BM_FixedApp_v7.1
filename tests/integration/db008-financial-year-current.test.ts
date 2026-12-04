@@ -262,6 +262,77 @@ describe('DB-008: financial-year "current" flag invariants and dynamic resolutio
     }
   });
 
+  it('REPORT-01: totals only same-business finalized invoices and keeps empty years', async () => {
+    if (!state.db) throw new Error('Database not initialized');
+
+    const [business, otherBusiness] = await state.db.insert(schema.businesses).values([
+      { legal_name: 'Report Owner', gstin: '29RPTAA1234A1Z5', address_line1: 'Test Road', city: 'Bengaluru', state_code: '29', pincode: '560001' },
+      { legal_name: 'Other Business', gstin: '29RPTBB1234A1Z5', address_line1: 'Test Road', city: 'Bengaluru', state_code: '29', pincode: '560001' },
+    ]).returning({ id: schema.businesses.id });
+    if (!business || !otherBusiness) throw new Error('Report test businesses missing');
+
+    const createYear = (businessId: string, start: number) => insertOne(
+      pg,
+      `INSERT INTO financial_years (business_id, label, start_date, end_date)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [businessId, `${start}-${String(start + 1).slice(-2)}`, `${start}-04-01`, `${start + 1}-03-31`],
+    );
+    await createYear(business.id, 2024);
+    const mismatchedOnlyYear = await createYear(business.id, 2025);
+    const populatedYear = await createYear(business.id, 2026);
+    const otherYear = await createYear(otherBusiness.id, 2027);
+
+    const finalized = {
+      lifecycle_status: 'finalized',
+      invoice_sequence: 1,
+      invoice_date: '2026-06-10',
+      finalized_at: new Date('2026-06-10T06:00:00Z'),
+      seller_name_snapshot: 'Test Seller',
+      seller_address_snapshot: { line1: 'Test Road', line2: null, city: 'Bengaluru', pincode: '560001' },
+      seller_state_code_snapshot: '29',
+      seller_snapshot_source: 'captured_at_finalization',
+      subtotal_paise: 10_000,
+      total_cgst_paise: 900,
+      total_sgst_paise: 900,
+      total_tax_paise: 1_800,
+      grand_total_paise: 11_800,
+    } satisfies Partial<typeof schema.invoices.$inferInsert>;
+    // The isolated schema allows test records with an existing year ID from a different business.
+    await state.db.insert(schema.invoices).values([
+      { ...finalized, business_id: business.id, financial_year_id: populatedYear, invoice_number: 'REPORT-OWN' },
+      { ...finalized, business_id: otherBusiness.id, financial_year_id: populatedYear, invoice_number: 'REPORT-OTHER' },
+      { ...finalized, business_id: otherBusiness.id, financial_year_id: mismatchedOnlyYear, invoice_number: 'REPORT-OTHER-ONLY', invoice_date: '2025-06-10' },
+      { ...finalized, business_id: otherBusiness.id, financial_year_id: otherYear, invoice_number: 'REPORT-OTHER-YEAR', invoice_date: '2027-06-10' },
+      { business_id: business.id, financial_year_id: populatedYear, invoice_number: 'REPORT-DRAFT', subtotal_paise: 50_000, grand_total_paise: 50_000 },
+    ]);
+
+    state.businessId = business.id;
+    const sales = expectSuccess(await getSalesByFinancialYear({}));
+    const zeroTotals = {
+      subtotal: 0,
+      total_cgst: 0,
+      total_sgst: 0,
+      total_igst: 0,
+      total_tax: 0,
+      grand_total: 0,
+      invoice_count: 0,
+    };
+    expect(sales).toMatchObject([
+      { key: '2024-25', ...zeroTotals },
+      { key: '2025-26', ...zeroTotals },
+      {
+        key: '2026-27',
+        subtotal: 100,
+        total_cgst: 9,
+        total_sgst: 9,
+        total_igst: 0,
+        total_tax: 18,
+        grand_total: 118,
+        invoice_count: 1,
+      },
+    ]);
+  });
+
   it('DB-008: first-time setup writes IST calendar dates at FY boundary', async () => {
     const userId = await insertOne(
       pg,
