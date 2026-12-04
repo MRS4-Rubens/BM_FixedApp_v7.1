@@ -1,8 +1,8 @@
 name: E2E (runner app)
 
 # LAUNCH-L5 (docs/LAUNCH_CHECKLIST.md 2.8): builds the pull request and runs it with `next start` ON THE RUNNER
-# (http://localhost:3000), then runs the Playwright suite against it. No Vercel preview, no bypass secret, no
-# Mailosaur: e-mail confirmation uses E2E_VERIFY_MODE=db (the test database is marked verified directly).
+# (http://localhost:3000), then runs the Playwright suite against it.
+# E-mail confirmation uses E2E_VERIFY_MODE=db (the test database is marked verified directly).
 #
 # The app and the tests use ONLY test services: the test Neon database + its Neon Auth, plus a local Redis look-alike
 # (rate limits). Cloudflare (PDF) and Brevo get obviously fake keys, so no real PDF or e-mail is ever sent.

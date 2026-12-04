@@ -20,10 +20,9 @@ describe('Redis address rules (lib/env.ts)', () => {
     expect(rateLimitIssues({ ...local, UPSTASH_REDIS_REST_URL: 'http://127.0.0.1:8079' })).toEqual([]);
   });
 
-  it('refuses plain http on Render and Vercel production, even with SKIP_ENV_VALIDATION', () => {
+  it('refuses plain http on Render even with SKIP_ENV_VALIDATION', () => {
     const local = { ...base, NODE_ENV: 'production', SKIP_ENV_VALIDATION: '1', UPSTASH_REDIS_REST_URL: 'http://localhost:8079' };
     expect(rateLimitIssues({ ...local, RENDER: 'true' })).toHaveLength(1);
-    expect(rateLimitIssues({ ...local, VERCEL_ENV: 'production' })).toHaveLength(1);
     expect(rateLimitIssues({ ...base, NODE_ENV: 'production', UPSTASH_REDIS_REST_URL: 'http://localhost:8079' })).toHaveLength(1);
   });
 

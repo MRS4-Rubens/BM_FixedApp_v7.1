@@ -86,50 +86,42 @@ describe('resolveSentryRuntimeConfig (ARCH-005)', () => {
     }).not.toThrow();
   });
 
-  it('VERCEL_ENV beats NODE_ENV', () => {
+  it('the explicit Sentry environment takes priority over NODE_ENV on server and client', () => {
     const source: SentryEnvSource = {
-      VERCEL_ENV: 'preview',
       NODE_ENV: 'production',
-      NEXT_PUBLIC_VERCEL_ENV: 'development',
+      NEXT_PUBLIC_SENTRY_ENVIRONMENT: 'test',
     };
-    const config = resolveSentryRuntimeConfig(source, 'nodejs');
-    expect(config.environment).toBe('preview');
-
-    const publicVercelEnvSource: SentryEnvSource = {
-      NEXT_PUBLIC_VERCEL_ENV: 'preview',
-      NODE_ENV: 'production',
-    };
-    const publicConfig = resolveSentryRuntimeConfig(publicVercelEnvSource, 'client');
-    expect(publicConfig.environment).toBe('preview');
+    expect(resolveSentryRuntimeConfig(source, 'nodejs').environment).toBe('test');
+    expect(resolveSentryRuntimeConfig(source, 'client').environment).toBe('test');
   });
 
   it('bad environment string yields unknown', () => {
     const specialChars: SentryEnvSource = {
-      VERCEL_ENV: 'staging with spaces!',
+      NEXT_PUBLIC_SENTRY_ENVIRONMENT: 'staging with spaces!',
     };
     expect(resolveSentryRuntimeConfig(specialChars, 'nodejs').environment).toBe('unknown');
 
     const tooLong: SentryEnvSource = {
-      VERCEL_ENV: 'a'.repeat(65),
+      NEXT_PUBLIC_SENTRY_ENVIRONMENT: 'a'.repeat(65),
     };
     expect(resolveSentryRuntimeConfig(tooLong, 'nodejs').environment).toBe('unknown');
   });
 
   it('bad release yields undefined and valid release is preserved', () => {
     const validSource: SentryEnvSource = {
-      VERCEL_GIT_COMMIT_SHA: 'd3b07384d113edec49eaa6238ad5ff00',
+      RENDER_GIT_COMMIT: 'd3b07384d113edec49eaa6238ad5ff00',
     };
     expect(resolveSentryRuntimeConfig(validSource, 'nodejs').release).toBe(
       'd3b07384d113edec49eaa6238ad5ff00',
     );
 
     const invalidChars: SentryEnvSource = {
-      VERCEL_GIT_COMMIT_SHA: 'sha-with-$bad;chars',
+      RENDER_GIT_COMMIT: 'sha-with-$bad;chars',
     };
     expect(resolveSentryRuntimeConfig(invalidChars, 'nodejs').release).toBeUndefined();
 
     const tooLong: SentryEnvSource = {
-      VERCEL_GIT_COMMIT_SHA: 'a'.repeat(201),
+      RENDER_GIT_COMMIT: 'a'.repeat(201),
     };
     expect(resolveSentryRuntimeConfig(tooLong, 'nodejs').release).toBeUndefined();
   });

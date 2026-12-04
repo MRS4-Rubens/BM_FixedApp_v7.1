@@ -164,7 +164,7 @@ describe('e2e support helpers', () => {
 
   describe('Environment safety guards and schema', () => {
     const validConfig: E2eEnv = {
-      E2E_BASE_URL: 'https://bm-preview-staging.vercel.app',
+      E2E_BASE_URL: 'https://bizfolio-staging.example.invalid',
       E2E_CONFIRM_STAGING: 'yes-this-is-not-production',
       E2E_FORBIDDEN_HOSTS: 'billmatrix.in,app.billmatrix.in',
       E2E_DATABASE_URL: 'postgresql://usr:pwd@ep-staging.aws.neon.tech/neondb?sslmode=require',

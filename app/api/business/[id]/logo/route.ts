@@ -2,7 +2,6 @@
  * Business logo retrieval endpoint (PERF-003, SEC-005, COMP-001).
  * Versioned ?k= URLs are immutable because every upload gets a new random key.
  * The legacy unversioned URL redirects without caching to the current versioned key.
- * Vercel edge caches immutable assets for 1 day via Vercel-CDN-Cache-Control.
  */
 
 import { createHash } from 'node:crypto';
@@ -21,7 +20,6 @@ import { runWithRequestId, requestIdFromHeaders } from '@/lib/observability/requ
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
-const CDN_CACHE = 'public, max-age=86400';
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
 function logoEtag(key: string): string {
@@ -132,7 +130,6 @@ async function handleLogoGet(
     const etag = logoEtag(k);
     const sharedHeaders: Record<string, string> = {
       'Cache-Control': IMMUTABLE_CACHE,
-      'Vercel-CDN-Cache-Control': CDN_CACHE,
       ETag: etag,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",

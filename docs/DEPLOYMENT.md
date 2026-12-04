@@ -3,12 +3,11 @@
 > **Launch setup (LAUNCH-L6, 2026-11-19).** The live app runs on **Render** (one Free web service, Singapore, `next start`).
 > Scheduled jobs are called by **cron-job.org**, uptime is watched by **UptimeRobot**, and the production database is
 > backed up nightly by GitHub Actions. Accounts, settings and the test → production switch are in
-> [`docs/LAUNCH_CHECKLIST.md`](LAUNCH_CHECKLIST.md) (sections 3–8). Until launch, Vercel still builds previews of pull
-> requests; it is not used for production and is removed after the switch.
+> [`docs/LAUNCH_CHECKLIST.md`](LAUNCH_CHECKLIST.md) (sections 3–8). Pull request browser tests run on GitHub Actions.
 
 ## Everyday flow
 1. Work happens on a branch (never directly on `main`).
-2. Open a pull request. GitHub runs **7 checks**: Quality gates (typecheck, lint ratchet, migration-history check, tests, production build), Dependency audit, Real-Postgres integration tests, E2E staging configuration, Playwright E2E Suite (the PR built and started on the runner, against the test database), and the two Vercel preview checks (until Vercel is removed).
+2. Open a pull request. GitHub runs **five required checks**: Quality gates (typecheck, lint ratchet, migration-history check, tests, production build), Dependency audit, Real-Postgres integration tests, E2E staging configuration, and Playwright E2E Suite (the PR built and started on the runner against a test database).
 3. Merge only when **all checks are green on the latest commit**. After every new push, wait for all of them again.
 4. Render deploys `main` automatically after the merge (build `pnpm install --frozen-lockfile && pnpm build`, start `node_modules/.bin/next start`: Next runs directly, without an extra pnpm process, to save memory on the 512 MB instance; checklist 3.10).
 
@@ -16,6 +15,7 @@
 - **Render Free web service**, region Singapore: 512 MB RAM, 0.1 CPU, sleeps after 15 minutes without traffic (the first request then takes up to about a minute), 5 GB outbound bandwidth per month. Upgrade path: Starter ($7/month) when the first shop pays or pages feel slow (checklist section 10).
 - **Environment variables** live in the Render service settings (checklist section 4.1). Never set `SKIP_ENV_VALIDATION` there: on Render it is ignored anyway (`RENDER=true`), and the server refuses to start if a required variable is missing.
 - **Release tag for Sentry**: taken from `RENDER_GIT_COMMIT`; the environment name from `NEXT_PUBLIC_SENTRY_ENVIRONMENT` (`test` while testing, `production` after the switch).
+- **Search indexing**: crawling and indexing are disabled by default. To publish the marketing sitemap and allow indexing of public pages, set `SEO_INDEXING_ENABLED=true` on the intended Render production service and rebuild. Leave it unset on test and pilot services.
 - **E-mail**: Brevo's HTTPS API (Render Free blocks SMTP ports). Customer e-mails are switched off for the pilot (`lib/config/features.ts`).
 - **Scheduled jobs** (`lib/cron/schedules.ts`), called by cron-job.org with the header `Authorization: Bearer <CRON_SECRET>`:
   - `GET /api/cron/retry-invoice-archival`, daily **20:00 UTC** (01:30 IST);
@@ -213,7 +213,7 @@ If any query returns a non-zero count, remediate legacy rows before migrating:
 
 ### Request correlation & logs
 - **Request IDs**: Every server action (via `runValidatedHandler` in `lib/actions/_shared/create-action.ts`) and the API routes we own (`/api/health`, `/api/cron/retry-invoice-archival`, `/api/reports/export`, `/api/business/[id]/logo`) run inside a request context, so their error log lines carry `requestId` and their Sentry events carry the tag `request_id`. The Neon Auth routes under `/api/auth/**` are library-owned and not wrapped.
-- **Incoming IDs**: the ID adopts a valid incoming `x-vercel-id` (Vercel previews) or `x-request-id`; otherwise it generates a cryptographically secure UUID (`node:crypto`). On Render the server logs (Render dashboard → Logs) carry the same `requestId`.
+- **Incoming IDs**: the ID uses a valid `x-request-id` or generates a cryptographically secure UUID (`node:crypto`). On Render the server logs (Render dashboard → Logs) carry the same `requestId`.
 - **Response header**: `/api/health`, the cron route and the report export return it as `x-request-id`. The logo route deliberately does not, because its responses are cached publicly for a year and the header would be frozen into every cached copy.
 
 ### Sentry alert rules (production)

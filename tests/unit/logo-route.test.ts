@@ -73,7 +73,6 @@ describe('GET /api/business/[id]/logo (SEC-005, PERF-003)', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('Content-Type')).toBe('image/png');
     expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
-    expect(res.headers.get('Vercel-CDN-Cache-Control')).toBe('public, max-age=86400');
     expect(res.headers.get('ETag')).toMatch(/^"[0-9a-f]{32}"$/);
     expect(res.headers.get('Content-Length')).toBe(String(FAKE_PNG_BUFFER.byteLength));
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');

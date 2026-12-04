@@ -22,15 +22,14 @@ function contactIssues(source: EnvSource) {
   return checkCoreEnv(source).filter((issue) => issue.group === 'contact');
 }
 
-describe('LAUNCH-L2 startup safety off Vercel', () => {
+describe('LAUNCH-L2 Render startup safety', () => {
   it('SKIP_ENV_VALIDATION works for local/CI builds only', () => {
     expect(isEnvValidationSkipped({ SKIP_ENV_VALIDATION: '1' })).toBe(true);
     expect(isEnvValidationSkipped({ SKIP_ENV_VALIDATION: '0' })).toBe(false);
     expect(isEnvValidationSkipped({})).toBe(false);
   });
 
-  it('is ignored on Vercel production and on every Render service', () => {
-    expect(isEnvValidationSkipped({ SKIP_ENV_VALIDATION: '1', VERCEL_ENV: 'production' })).toBe(false);
+  it('ignores the bypass on every Render service', () => {
     expect(isEnvValidationSkipped({ SKIP_ENV_VALIDATION: '1', RENDER: 'true' })).toBe(false);
     expect(isEnvValidationSkipped({ SKIP_ENV_VALIDATION: '1', RENDER: 'true', NODE_ENV: 'production' })).toBe(false);
   });
@@ -66,13 +65,13 @@ describe('LAUNCH-L2 support e-mail is required in production', () => {
 describe('LAUNCH-L2 Sentry labels on Render', () => {
   it('uses the explicit environment name first (test / production)', () => {
     const config = resolveSentryRuntimeConfig(
-      { NODE_ENV: 'production', NEXT_PUBLIC_SENTRY_ENVIRONMENT: 'test', VERCEL_ENV: 'preview' },
+      { NODE_ENV: 'production', NEXT_PUBLIC_SENTRY_ENVIRONMENT: 'test' },
       'nodejs',
     );
     expect(config.environment).toBe('test');
   });
 
-  it('takes the release from RENDER_GIT_COMMIT when no Vercel SHA exists', () => {
+  it('uses the same Render commit for server and client release labels', () => {
     const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
     expect(resolveSentryRuntimeConfig({ NODE_ENV: 'production', RENDER_GIT_COMMIT: sha }, 'nodejs').release).toBe(sha);
     expect(resolveSentryRuntimeConfig({ NODE_ENV: 'production', NEXT_PUBLIC_SENTRY_RELEASE: sha }, 'client').release).toBe(sha);

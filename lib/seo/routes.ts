@@ -25,6 +25,7 @@ export function siteOrigin(): string {
 }
 
 export function isIndexableDeployment(source: Record<string, string | undefined> = process.env): boolean {
-  return source.VERCEL_ENV === 'production';
+  // Metadata can be rendered at build time, so opt in on the intended Render service before it builds.
+  return source.RENDER === 'true' && source.NODE_ENV === 'production' && source.SEO_INDEXING_ENABLED === 'true';
 }
 

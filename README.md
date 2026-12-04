@@ -92,7 +92,8 @@ Environment variables are validated centrally and lazily via `lib/env.ts`, split
 
 | Variable Name | Group | Public? | Required in Prod? | Purpose | Missing / Failure Behavior |
 |---|---|---|---|---|---|
-| `NEXT_PUBLIC_APP_URL` | Core: App | Yes | **Yes** | Fully qualified canonical origin of the application (e.g. `https://<name>.onrender.com`). | Fails boot / build (`EnvConfigError`). Non-prod falls back to `http://localhost:3000`; Vercel preview falls back to `https://$VERCEL_URL`. |
+| `NEXT_PUBLIC_APP_URL` | Core: App | Yes | **Yes** | Fully qualified canonical origin of the application (e.g. `https://<name>.onrender.com`). | Fails boot / build (`EnvConfigError`). Non-production falls back to `http://localhost:3000`. |
+| `SEO_INDEXING_ENABLED` | Search indexing | No | No | Set to `true` at build time only on a Render production service intended for public indexing. | Public pages carry no-index metadata, robots disallows crawling, and the sitemap is empty. |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | Core: Contact | Yes | No | Customer-facing support email address rendered in navigation, footer, and help text. | Required in production (the server refuses to start without it). Outside production falls back to the placeholder `support@example.invalid` (`lib/config/contact.ts`). |
 | `FEEDBACK_RECIPIENT_EMAIL` | Core: Contact | No | No | Internal recipient address for user feedback submissions. | Falls back to `NEXT_PUBLIC_SUPPORT_EMAIL` (`lib/config/contact.ts`). |
 | `BILLING_EMAIL` | Core: Contact | No | No | Inbox for payment-claim notices (e.g. a Gmail `+billing` alias, so they arrive labelled). Sent as "Invoice BizFolio Billing". | Unset: notices go to `PLATFORM_ADMIN_EMAILS`. Must be one valid address. |
@@ -122,11 +123,11 @@ Environment variables are validated centrally and lazily via `lib/env.ts`, split
 | `ADMIN_BANK_IFSC` | Ops: Payments | No | **Yes** (Checkout) | Platform collection bank IFSC code (e.g. `SBIN0000000`). | `/checkout` fails closed (`status: 'unavailable'`) if missing or placeholder. |
 | `SENTRY_DSN` | Ops: Monitoring | No | Recommended | Private Sentry DSN for server-side error capturing (Node.js and Edge runtimes). | Server Sentry initialization skipped; server errors unmonitored. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Ops: Monitoring | Yes | Recommended | Public Sentry DSN for scrubbed browser telemetry. | Browser Sentry initialization skipped; client errors unmonitored. |
-| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | Ops: Monitoring | Yes | Recommended | Sentry environment name (`test` during go-live testing, `production` after the switch). Read at build time. | Falls back to `VERCEL_ENV`, then `NODE_ENV`. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | Ops: Monitoring | Yes | Recommended | Sentry environment name (`test` during go-live testing, `production` after the switch). Read at build time. | Falls back to `NODE_ENV`. |
 | `SENTRY_AUTH_TOKEN` | Build: Sentry | No | **Yes** (Build) | Sentry authentication token for uploading source maps during production builds. | Build issues a console warning; source maps are not uploaded to Sentry. |
 | `SENTRY_ORG` | Build: Sentry | No | **Yes** (Build) | Sentry organization slug used by `withSentryConfig` in `next.config.mjs`. | Build issues a console warning; source maps are not uploaded to Sentry. |
 | `SENTRY_PROJECT` | Build: Sentry | No | **Yes** (Build) | Sentry project slug used by `withSentryConfig` in `next.config.mjs`. | Build issues a console warning; source maps are not uploaded to Sentry. |
-| `SKIP_ENV_VALIDATION` | Build: CI | No | No | Skips boot-time environment validation during local builds and CI quality jobs (`1`). | Strictly ignored on Render (`RENDER=true`) and on Vercel production (`VERCEL_ENV === 'production'`). |
+| `SKIP_ENV_VALIDATION` | Build: CI | No | No | Skips boot-time environment validation during local builds and CI quality jobs (`1`). | Strictly ignored on Render (`RENDER=true`). |
 | `TEST_DATABASE_URL` | Tests: RealDB | No | No | Connection string for dedicated disposable test database used in `pnpm test:realdb`. | Real-database tests fail immediately if unset (`url-guard.ts`). |
 | `TEST_DATABASE_IS_DISPOSABLE` | Tests: RealDB | No | No | Explicit confirmation flag (`1`) required when running real-DB tests on remote hosts. | Real-database tests refuse execution against non-localhost targets. |
 | `E2E_BASE_URL` | Tests: E2E | No | No | Address of the app under test: `http://localhost:3000` (the PR built and started on the CI runner). | Required: the suite refuses to start (env validation in `e2e/support/env.ts`). |
@@ -151,7 +152,7 @@ Environment variables are validated centrally and lazily via `lib/env.ts`, split
 
 - **Production rules**: `NEXT_PUBLIC_APP_URL` must use `https://` and be a publicly reachable host (not localhost, `.local`, or `.internal`). `NEON_AUTH_COOKIE_SECRET` and `CRON_SECRET` must be at least 32 characters. At least one administrator must be configured in `PLATFORM_ADMIN_USER_IDS` or `PLATFORM_ADMIN_EMAILS` (comma-separated valid emails).
 - **Development defaults**: In non-production environments (`NODE_ENV !== 'production'`), `NEXT_PUBLIC_APP_URL` defaults to `http://localhost:3000` if omitted.
-- **Build time bypass**: `SKIP_ENV_VALIDATION=1` skips the boot-time check and relaxes production URL strictness for local and CI builds. It is strictly ignored on Render (`RENDER=true`) and when `VERCEL_ENV === 'production'`. It never fabricates missing variables; builds still require syntactically valid auth and database variables (dummy-valid values are acceptable in CI).
+- **Build time bypass**: `SKIP_ENV_VALIDATION=1` skips the boot-time check and relaxes production URL strictness for local and CI builds. It is strictly ignored on Render (`RENDER=true`). Builds still require syntactically valid auth and database variables, which CI can supply with dummy values.
 
 ## Database & Migrations
 

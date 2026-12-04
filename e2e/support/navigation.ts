@@ -3,8 +3,8 @@ import type { Page, Response } from '@playwright/test';
 /**
  * E2E navigation that does NOT wait for the browser "load" event.
  *
- * "load" waits for every sub-resource, including third-party ones (Google Fonts @import in the invoice templates,
- * Vercel preview scripts). One slow or blocked external request stalls it for 20–30 s even though the app is fully
+ * "load" waits for every sub-resource, including third-party font requests in the invoice templates.
+ * One slow or blocked external request stalls it for 20–30 s even though the app is fully
  * usable — which made local runs flaky (server answered in ~0.5 s, browser then idle until the timeout).
  *
  * Instead: wait for the document to be parsed (domcontentloaded), then for the Next.js client runtime to have started

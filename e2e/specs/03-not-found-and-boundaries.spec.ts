@@ -5,6 +5,19 @@ import { e2eExtraHttpHeaders } from '../support/http-headers';
 import { gotoApp } from '../support/navigation';
 
 test.describe('03 - Not Found and Route Boundaries', () => {
+  test('the test deployment excludes landing pages from search indexing', async ({ page }) => {
+    const robots = await page.request.get('/robots.txt');
+    expect(robots.ok()).toBe(true);
+    expect(await robots.text()).toMatch(/^Disallow: \/$/m);
+
+    const sitemap = await page.request.get('/sitemap.xml');
+    expect(sitemap.ok()).toBe(true);
+    expect(await sitemap.text()).not.toContain('<loc>');
+
+    await gotoApp(page, '/');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /\bnoindex\b/);
+  });
+
   test('unmatched route shows branded 404 with navigation links', async ({ page }) => {
     const response = await gotoApp(page, '/definitely-does-not-exist');
     expect(response?.status()).toBe(404);

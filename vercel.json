@@ -1,7 +1,0 @@
-{
-  "git": {
-    "deploymentEnabled": {
-      "codex/isolated-e2e-*": false
-    }
-  }
-}
