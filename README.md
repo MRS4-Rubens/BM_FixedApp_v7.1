@@ -55,7 +55,7 @@ The repository defines 31 scripts in `package.json`. Use `pnpm verify` as the st
 |---|---|---|---|
 | **Develop** | `dev` | `next dev` | Starts the Next.js development server with hot-module replacement on localhost:3000. |
 | **Develop** | `start` | `next start` | Runs the compiled production build locally for pre-deployment inspection. |
-| **Develop** | `preinstall` | `npx only-allow pnpm` | Enforces pnpm as the exclusive package manager across all developer machines and CI. |
+| **Develop** | `preinstall` | `node scripts/check-package-manager.cjs` | Checks that the install is running under pnpm without downloading a helper. |
 | **Quality** | `lint` | `eslint` | Executes ESLint across the codebase. |
 | **Quality** | `typecheck` | `tsc --noEmit` | Runs the TypeScript compiler in no-emit mode to verify type correctness. |
 | **Quality** | `lint:ratchet` | `tsx scripts/ci/lint-ratchet.ts` | Enforces zero-warning and zero-error ratchet baseline; fails if new lint warnings are introduced. |
