@@ -52,7 +52,7 @@ The authoritative reference for every configuration variable is the table in [`R
 
 Key deployment requirements:
 - **Production variables**: set in the Render service (checklist section 4.1, "During testing" vs "After switch"). `NEXT_PUBLIC_APP_URL` is the Render address (`https://<name>.onrender.com`) and `NEXT_PUBLIC_SUPPORT_EMAIL` is required.
-- **Nightly backup**: GitHub Actions repository secret `BACKUP_DATABASE_URL_UNPOOLED` holds the direct URL for the read-only `bizfolio_backup` role on production `neondb`.
+- **Nightly backup**: GitHub Actions environment secret `PRODUCTION_BACKUP_DATABASE_URL_UNPOOLED` in `production-backups` holds the direct URL for the read-only `bizfolio_backup` role on production `neondb`.
 - **Manual production migration**: GitHub environment secret `PRODUCTION_MIGRATION_DATABASE_URL` in `production-migrations` holds the separate direct URL for the migration role.
 - **Browser tests (E2E)**: run against the separate test Neon project, as described in [`docs/e2e-staging-setup.md`](e2e-staging-setup.md).
 
@@ -306,12 +306,20 @@ Follow this checklist when processing an account closure request:
 | **Nightly encrypted dump** (`.github/workflows/backup-db.yml`) | Whole production database, **including users** (the `neon_auth` schema is in the same database), every night at 21:00 UTC (02:30 IST) | 7 daily + 4 weekly (Sunday) copies |
 | **Invoice PDFs** | Stored privately in IDrive e2 `bizfolio-prod-files`; **no Object Lock** on the pilot, so a deleted file cannot be recovered | Until deleted |
 
-- The dump is `pg_dump` (Postgres 18, custom format, compressed), checked to contain the `invoices` table, encrypted with gpg AES-256 using `BACKUP_ENCRYPTION_PASSPHRASE`, and uploaded to the private bucket `bizfolio-backups` (`daily/`, `weekly/`). The plain copy never leaves the runner.
+- The dump is `pg_dump` (Postgres 18, custom format, compressed), checked to contain the `invoices` table, encrypted with gpg AES-256 using the `PRODUCTION_BACKUP_ENCRYPTION_PASSPHRASE` secret, and uploaded to the private bucket `bizfolio-backups` (`daily/`, `weekly/`). The plain copy never leaves the runner.
 - Update the backup workflow's `PG_IMAGE` pin by inspecting the chosen [official PostgreSQL image](https://hub.docker.com/_/postgres) with `docker buildx imagetools inspect docker.io/library/postgres:<version>`. Verify the manifest includes `linux/amd64` and the client major is at least the Neon server major. Update the version and digest together, then verify a dump, encryption, decryption, and restore with dummy data before merging.
-- The backup job checks that `BACKUP_DATABASE_URL_UNPOOLED` connects as `bizfolio_backup` to `neondb`. When changing the credential, verify the Neon project and branch as well as the role and database.
+- The backup job checks that the configured direct URL connects as `bizfolio_backup` to `neondb`. When changing the credential, verify the Neon project and branch as well as the role and database.
 - **Off until launch**: the workflow only runs when the GitHub variable `BACKUPS_ENABLED` is `true` (checklist 7.11). Once on, a missing secret fails the run instead of skipping silently.
 - **The passphrase is the only key.** It lives in the password manager (PRODUCTION folder) and as a GitHub secret. Without it no backup can be opened.
 - **Statutory retention (8 years, CGST Act s.36)** is a business obligation that this pilot setup does **not** guarantee on its own: keep the GSTR-1 exports and PDFs you file, and revisit Object Lock / longer retention when the plan grows (checklist section 10).
+
+### Production backup access and cutover
+
+Create the `production-backups` environment under GitHub Settings → Environments. Under **Selected branches and tags**, add one **Branch** rule for `main`. Leave required reviewers unset so the nightly run can start automatically. Keep control of changes to the backup workflow on `main` with trusted operators. The workflow checks the owner's GitHub account for manual runs and the user requesting a retry. A change of owner or owner login requires updating the workflow guard.
+
+Save the six `PRODUCTION_BACKUP_*` environment secrets listed in the [launch checklist](LAUNCH_CHECKLIST.md#42-github-secrets-and-variables) using the existing production values from the password manager. Preserve the encryption passphrase so older archives can still be opened. Keep `BACKUPS_ENABLED` and the optional `BACKUP_S3_BUCKET` as repository variables. Keep the existing test CI settings for future isolated PR checks.
+
+Before merging the cutover, verify the environment permits only the `main` branch, all six new names exist at environment scope and none exist at repository scope. Merge the reviewed workflow and verify the next successful **scheduled** encrypted upload from `main`. Once that path is working, remove the six obsolete `BACKUP_*` repository secrets used by the previous backup workflow. Leave the repository variables and existing backup files in place. The old secret copies keep the broader access path open until removed. Finish by verifying their absence and recording the successful run and final permissions. If the scheduled check fails, diagnose it before removing the old configuration and coordinate rollback if needed.
 
 ### Practice drill with dummy data
 
@@ -394,7 +402,7 @@ For a real incident (both paths: Neon 6-hour restore **and** restore from a dump
    - Render `DATABASE_URL` → the recovered database's **pooled** URL (the app);
    - if the recovered database is a **new branch**: Render `NEON_AUTH_BASE_URL` → that branch's **Auth URL** (each Neon branch has its own sign-in service), and add the Render address to that branch's trusted domains. An in-place restore keeps the same Auth URL.
    - In the active Neon Auth branch, verify **Revoke sessions on password reset** and the trusted Render origin before resuming.
-   - GitHub → Settings → Secrets and variables → Actions → repository secret `BACKUP_DATABASE_URL_UNPOOLED`. Set it to the recovered branch's **direct** URL for the read-only `bizfolio_backup` role on `neondb`. Verify the role, database and permissions on the recovered branch before updating the secret.
+   - GitHub → Settings → Environments → `production-backups` → environment secret `PRODUCTION_BACKUP_DATABASE_URL_UNPOOLED`. Set it to the recovered branch's **direct** URL for the read-only `bizfolio_backup` role on `neondb`. Verify the role, database and permissions on the recovered branch before updating the secret.
    - GitHub → Settings → Environments → `production-migrations` → environment secret `PRODUCTION_MIGRATION_DATABASE_URL`. Set it to the recovered branch's **direct** URL for the separate schema migration role. Keep the `main` branch restriction and reviewer approval in place. Updating the secret does not run a migration.
    - Verify both direct URLs target the same recovered Neon project, branch and database selected for the app. Keep the values in the password manager and the appropriate secret settings.
    - Run **Nightly database backup** once by hand. Check that the run is green and that a new encrypted archive appears in the private backup bucket.

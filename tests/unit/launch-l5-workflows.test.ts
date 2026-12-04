@@ -15,10 +15,69 @@ describe('LAUNCH-L5 nightly backup workflow', () => {
     expect(wf).toContain('workflow_dispatch:');
   });
 
-  it('is off until BACKUPS_ENABLED=true, never runs in forks, and is read-only on the repo', () => {
-    expect(wf).toContain("if: github.event.repository.fork == false && vars.BACKUPS_ENABLED == 'true'");
+  it('keeps repository access read-only and has no pull-request trigger', () => {
     expect(wf).toMatch(/permissions:\s*\n\s*contents: read/);
     expect(wf).not.toContain('pull_request');
+  });
+
+  const scheduledContext = {
+    repository: 'MRS4-Rubens/BM_FixedApp_v7.1',
+    ref: 'refs/heads/main',
+    event_name: 'schedule',
+    event: { repository: { fork: false } },
+    run_attempt: '1',
+    actor_id: '100',
+    triggering_actor: 'scheduled-actor',
+  };
+  const owner = { actor_id: '295435884', triggering_actor: 'MRS4-Rubens' };
+  const manual = { event_name: 'workflow_dispatch', ...owner };
+
+  function canBackUp(overrides: Partial<typeof scheduledContext>, enabled = 'true') {
+    const condition = wf.match(/^    if: >-\r?\n((?: {6,}[^\r\n]+\r?\n)+)/m)?.[1];
+    if (!condition) throw new Error('Backup job authorization condition not found');
+
+    // Evaluate the checked-in boolean expression without starting a workflow or resolving secrets.
+    return runInNewContext(condition.trim(), {
+      github: { ...scheduledContext, ...overrides },
+      vars: { BACKUPS_ENABLED: enabled },
+    }, { timeout: 1000 });
+  }
+
+  it.each([
+    { name: 'automatic schedule without the owner as actor', context: {}, allowed: true },
+    { name: 'owner manual run', context: manual, allowed: true },
+    { name: 'owner manual retry', context: { ...manual, run_attempt: '2' }, allowed: true },
+    { name: 'owner retry of an automatic run', context: { run_attempt: '2', triggering_actor: owner.triggering_actor }, allowed: true },
+    { name: 'another account requesting a manual run', context: { ...manual, actor_id: '200', triggering_actor: 'other-user' }, allowed: false },
+    { name: 'manual run without matching stable owner ID', context: { ...manual, actor_id: '200' }, allowed: false },
+    { name: 'another account retrying the owner’s run', context: { ...manual, run_attempt: '2', triggering_actor: 'other-user' }, allowed: false },
+    { name: 'another account retrying an automatic run', context: { run_attempt: '2' }, allowed: false },
+    { name: 'owner retry of another account’s manual run', context: { ...manual, run_attempt: '2', actor_id: '200' }, allowed: false },
+    { name: 'owner manual run from a feature branch', context: { ...manual, ref: 'refs/heads/feature' }, allowed: false },
+    { name: 'schedule from another branch', context: { ref: 'refs/heads/feature' }, allowed: false },
+    { name: 'manual run from a tag named main', context: { ...manual, ref: 'refs/tags/main' }, allowed: false },
+    { name: 'fork', context: { event: { repository: { fork: true } } }, allowed: false },
+    { name: 'other repository', context: { repository: 'other/repo' }, allowed: false },
+    { name: 'push event', context: { event_name: 'push' }, allowed: false },
+  ])('enforces the backup job guard for $name', ({ context, allowed }) => {
+    expect(canBackUp(context)).toBe(allowed);
+  });
+
+  it('requires the explicit backup enable switch', () => {
+    expect(canBackUp({}, 'false')).toBe(false);
+    expect(canBackUp(manual, '')).toBe(false);
+  });
+
+  it('uses dedicated production backup environment secret names without legacy fallback', () => {
+    expect(wf).toMatch(/^    environment: production-backups\r?$/m);
+    expect(Array.from(wf.matchAll(/\bsecrets\.([A-Z0-9_]+)/g), ([, name]) => name).sort()).toEqual([
+      'PRODUCTION_BACKUP_DATABASE_URL_UNPOOLED',
+      'PRODUCTION_BACKUP_ENCRYPTION_PASSPHRASE',
+      'PRODUCTION_BACKUP_S3_ACCESS_KEY_ID',
+      'PRODUCTION_BACKUP_S3_ENDPOINT',
+      'PRODUCTION_BACKUP_S3_REGION',
+      'PRODUCTION_BACKUP_S3_SECRET_ACCESS_KEY',
+    ]);
   });
 
   it('fails loudly when enabled but a secret is missing (no silent skip)', () => {
