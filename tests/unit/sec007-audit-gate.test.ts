@@ -1,4 +1,8 @@
 // tests/unit/sec007-audit-gate.test.ts
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { assertAuditReport, evaluateAudit, validateAllowlist } from '../../scripts/ci/audit-gate-core.mjs';
 
@@ -53,6 +57,7 @@ describe('SEC-007: Audit Gate Core Logic', () => {
     expect(result.allowed[0].package).toBe('better-auth');
     expect(result.counts).toEqual({
       critical: 1,
+      info: 0,
       high: 1,
       moderate: 1,
       low: 0,
@@ -275,6 +280,22 @@ describe('SEC-007: Audit Gate Core Logic', () => {
 
 
 describe('SEC-007 reviewer: audit gate fails closed on non-report output', () => {
+  const zeroCounts = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  const cleanReport = { advisories: {}, metadata: { vulnerabilities: zeroCounts } };
+  const highAdvisory = {
+    severity: 'high',
+    github_advisory_id: 'GHSA-2222-3333-4444',
+    module_name: 'dummy-package',
+  };
+  const highReport = {
+    advisories: { '1': highAdvisory },
+    metadata: { vulnerabilities: { ...zeroCounts, high: 1 } },
+  };
+  const infoReport = {
+    advisories: { '1': { severity: 'info' } },
+    metadata: { vulnerabilities: { ...zeroCounts, info: 1 } },
+  };
+
   it('rejects pnpm error JSON, empty objects and missing advisories/metadata', () => {
     expect(() => assertAuditReport({ error: { code: 'ERR_PNPM_AUDIT_BAD_RESPONSE', message: 'registry down' } })).toThrow(
       /reported an error/,
@@ -285,20 +306,116 @@ describe('SEC-007 reviewer: audit gate fails closed on non-report output', () =>
     expect(() => assertAuditReport(null)).toThrow(/not a JSON object/);
   });
 
-  it('accepts a real (even clean) report', () => {
-    expect(assertAuditReport({ advisories: {}, metadata: { vulnerabilities: {} } })).toBe(true);
+  it.each([cleanReport, infoReport, highReport])('accepts matching advisory counts', (report) => {
+    expect(assertAuditReport(report)).toBe(true);
   });
 
-  it('the CLI exits 2 (not 0) when the audit output is error JSON', async () => {
-    const { spawnSync } = await import('node:child_process');
-    const { mkdtempSync, writeFileSync } = await import('node:fs');
-    const { tmpdir } = await import('node:os');
-    const { join } = await import('node:path');
+  it.each([
+    ['missing summary', {}, /metadata.vulnerabilities/],
+    ['empty summary', { vulnerabilities: {} }, /inconsistent/],
+    ['array summary', { vulnerabilities: [] }, /metadata.vulnerabilities/],
+    ['wrong count type', { vulnerabilities: { ...zeroCounts, high: '0' } }, /inconsistent/],
+    ['negative count', { vulnerabilities: { ...zeroCounts, low: -1 } }, /inconsistent/],
+    ['unexpected count', { vulnerabilities: { ...zeroCounts, other: 1 } }, /unrecognized/],
+    ['incorrect total', { vulnerabilities: { ...zeroCounts, total: 1 } }, /inconsistent/],
+  ])('rejects %s', (_, metadata, message) => {
+    expect(() => assertAuditReport({ advisories: {}, metadata })).toThrow(message);
+  });
+
+  it.each([null, [], {}, { severity: 'unknown' }, { severity: 5 }, { severity: 'total' }].map((row) => [row]))(
+    'rejects malformed advisory %j',
+    (advisory) => {
+      expect(() => assertAuditReport({ ...cleanReport, advisories: { '1': advisory } })).toThrow(/severity/);
+    },
+  );
+
+  it.each([
+    { ...cleanReport, metadata: highReport.metadata },
+    { ...highReport, metadata: cleanReport.metadata },
+    { ...highReport, metadata: { vulnerabilities: { ...zeroCounts, critical: 1 } } },
+  ])('rejects contradictory summary and advisory rows', (report) => {
+    expect(() => assertAuditReport(report)).toThrow(/inconsistent/);
+  });
+
+  it.each([
+    ['registry error', { error: { code: 'ERR_PNPM_AUDIT_BAD_RESPONSE' } }, '2026-12-04', 2, /reported an error/],
+    ['error key', { ...cleanReport, error: null }, '2026-12-04', 2, /reported an error/],
+    ['contradictory report', { ...cleanReport, metadata: highReport.metadata }, '2026-12-04', 2, /inconsistent/],
+    ['clean report', cleanReport, '2026-12-04', 0, /Result: PASSED/],
+    ['info advisory', infoReport, '2026-12-04', 0, /info=1.*total=1/],
+    ['active exception on expiry date', highReport, '2026-12-31', 0, /ALLOWED advisories/],
+    ['expired exception', highReport, '2027-01-01', 1, /EXPIRED allowlist entry/],
+  ])('reports the expected CLI result for %s', (_, report, today, status, message) => {
     const dir = mkdtempSync(join(tmpdir(), 'sec007-'));
-    const input = join(dir, 'audit.json');
-    writeFileSync(input, JSON.stringify({ error: { code: 'ERR_PNPM_AUDIT_BAD_RESPONSE' } }));
-    const run = spawnSync(process.execPath, ['scripts/ci/audit-gate.mjs', '--input', input], { encoding: 'utf8' });
-    expect(run.status).toBe(2);
-    expect(run.stderr).toMatch(/reported an error/);
+    try {
+      const input = join(dir, 'audit.json');
+      const allowlist = join(dir, 'allowlist.json');
+      writeFileSync(input, JSON.stringify(report));
+      writeFileSync(allowlist, JSON.stringify({
+        entries: [{
+          ghsa: highAdvisory.github_advisory_id,
+          package: highAdvisory.module_name,
+          severity: highAdvisory.severity,
+          expires: '2026-12-31',
+          reason: 'Dummy exception for the audit gate fixture.',
+        }],
+      }));
+      const run = spawnSync(process.execPath, [
+        'scripts/ci/audit-gate.mjs', '--input', input, '--allowlist', allowlist, '--today', today,
+      ], { encoding: 'utf8' });
+      expect(run.status).toBe(status);
+      expect(status === 2 ? run.stderr : run.stdout).toMatch(message);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['clean exit', cleanReport, 0, 0, /Result: PASSED/],
+    ['advisory exit with an info finding', infoReport, 1, 0, /info=1.*total=1/],
+    ['advisory exit with a high finding', highReport, 1, 1, /BLOCKING advisories/],
+    ['advisory exit with no findings', cleanReport, 1, 2, /exit status is inconsistent/],
+    ['clean exit with a finding', infoReport, 0, 2, /exit status is inconsistent/],
+    ['unexpected failure with clean-looking output', cleanReport, 7, 2, /ended unexpectedly/],
+    ['advisory exit with inconsistent counts', { ...highReport, metadata: cleanReport.metadata }, 1, 2, /inconsistent/],
+  ])('validates the pnpm command and result for %s', (_, report, pnpmStatus, gateStatus, message) => {
+    // Put the fake executable first in a PATH with no real package manager.
+    const dir = mkdtempSync(resolve('.audit-gate-test-'));
+    try {
+      const allowlist = join(dir, 'allowlist.json');
+      const runner = join(dir, 'dummy-audit.mjs');
+      writeFileSync(allowlist, '{"entries":[]}');
+      writeFileSync(runner, [
+        "import assert from 'node:assert/strict';",
+        "assert.deepEqual(process.argv.slice(2), ['audit', '--prod', '--json', '--audit-level=info']);",
+        'console.log(process.env.AUDIT_TEST_REPORT);',
+        'process.exit(Number(process.env.AUDIT_TEST_STATUS));',
+      ].join('\n'));
+      writeFileSync(join(dir, 'pnpm.cmd'), [
+        '@echo off',
+        '"%AUDIT_TEST_NODE%" "%AUDIT_TEST_RUNNER%" %*',
+        'exit /b %ERRORLEVEL%',
+        '',
+      ].join('\r\n'));
+      writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\nexec "$AUDIT_TEST_NODE" "$AUDIT_TEST_RUNNER" "$@"\n', { mode: 0o755 });
+      const run = spawnSync(process.execPath, [resolve('scripts/ci/audit-gate.mjs'), '--allowlist', allowlist], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          NODE_ENV: 'test',
+          PATH: dir,
+          ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec }),
+          AUDIT_TEST_NODE: process.execPath,
+          AUDIT_TEST_RUNNER: runner,
+          AUDIT_TEST_REPORT: JSON.stringify(report),
+          AUDIT_TEST_STATUS: String(pnpmStatus),
+        },
+      });
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(gateStatus);
+      expect(gateStatus === 2 ? run.stderr : run.stdout).toMatch(message);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

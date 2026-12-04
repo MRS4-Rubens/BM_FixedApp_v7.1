@@ -66,27 +66,55 @@ export function validateAllowlist(allowlist) {
   return true;
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function countAdvisories(advisories) {
+  const counts = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  for (const advisory of advisories) {
+    if (!isRecord(advisory) || typeof advisory.severity !== 'string' || !Object.hasOwn(counts, advisory.severity)) {
+      throw new Error('Audit output contains an invalid advisory or unrecognized severity.');
+    }
+    counts[advisory.severity]++;
+  }
+  return { ...counts, total: advisories.length };
+}
+
 /**
- * Fail closed: pnpm can print VALID JSON that is not an audit report (e.g. {"error": {...}} when the registry
- * audit endpoint is unreachable, or {} on an odd response). Treating that as "no advisories" would silently pass CI.
- * Throws unless the object looks like a real report: no "error" key, an "advisories" object and a "metadata" object.
+ * Fails closed unless the report has advisory rows and matching counts for
+ * every severity emitted by pnpm.
  *
  * @param {any} auditJson
  * @returns {true}
  */
 export function assertAuditReport(auditJson) {
-  if (!auditJson || typeof auditJson !== 'object' || Array.isArray(auditJson)) {
+  if (!isRecord(auditJson)) {
     throw new Error('Audit output is not a JSON object.');
   }
-  if (auditJson.error) {
-    const detail = typeof auditJson.error === 'object' ? JSON.stringify(auditJson.error) : String(auditJson.error);
-    throw new Error(`pnpm audit reported an error instead of a report: ${detail.slice(0, 500)}`);
+  if (Object.hasOwn(auditJson, 'error')) {
+    throw new Error('pnpm audit reported an error instead of a report.');
   }
-  if (!auditJson.advisories || typeof auditJson.advisories !== 'object' || Array.isArray(auditJson.advisories)) {
+  if (!isRecord(auditJson.advisories)) {
     throw new Error('Audit output has no "advisories" object - refusing to treat it as a clean report.');
   }
-  if (!auditJson.metadata || typeof auditJson.metadata !== 'object') {
+  if (!isRecord(auditJson.metadata)) {
     throw new Error('Audit output has no "metadata" object - refusing to treat it as a clean report.');
+  }
+  const summary = auditJson.metadata.vulnerabilities;
+  if (!isRecord(summary)) {
+    throw new Error('Audit output has no "metadata.vulnerabilities" object.');
+  }
+  const counts = countAdvisories(Object.values(auditJson.advisories));
+  for (const [severity, count] of Object.entries(counts)) {
+    // pnpm reports the five severity counts without an aggregate total.
+    if (severity === 'total' && !Object.hasOwn(summary, severity)) continue;
+    if (summary[severity] !== count) {
+      throw new Error(`Audit output has a missing or inconsistent "${severity}" vulnerability count (expected ${count}).`);
+    }
+  }
+  if (Object.keys(summary).some((key) => !Object.hasOwn(counts, key))) {
+    throw new Error('Audit output contains an unrecognized vulnerability count.');
   }
   return true;
 }
@@ -102,31 +130,15 @@ export function assertAuditReport(auditJson) {
  *   allowed: Array<any>,
  *   expired: Array<any>,
  *   stale: Array<any>,
- *   counts: { low: number, moderate: number, high: number, critical: number, total: number }
+ *   counts: { info: number, low: number, moderate: number, high: number, critical: number, total: number }
  * }}
  */
 export function evaluateAudit(auditJson, allowlist, todayIso) {
   const today = todayIso || new Date().toISOString().slice(0, 10);
   const entries = Array.isArray(allowlist) ? allowlist : (allowlist?.entries || []);
 
-  const counts = {
-    low: 0,
-    moderate: 0,
-    high: 0,
-    critical: 0,
-    total: 0,
-  };
-
-  const advisoriesMap = auditJson?.advisories || {};
-  const advisories = Object.values(advisoriesMap);
-
-  for (const adv of advisories) {
-    const sev = (adv.severity || '').toLowerCase();
-    if (Object.prototype.hasOwnProperty.call(counts, sev)) {
-      counts[sev]++;
-    }
-    counts.total++;
-  }
+  const advisories = Object.values(auditJson?.advisories || {});
+  const counts = countAdvisories(advisories);
 
   const blocking = [];
   const allowed = [];
@@ -134,7 +146,7 @@ export function evaluateAudit(auditJson, allowlist, todayIso) {
   const matchedEntryIndices = new Set();
 
   for (const adv of advisories) {
-    const severity = (adv.severity || '').toLowerCase();
+    const { severity } = adv;
     if (severity !== 'high' && severity !== 'critical') {
       continue;
     }
