@@ -52,6 +52,7 @@ export const getSalesByFinancialYear = createAuthenticatedAction(
           invoices,
           and(
             eq(invoices.financial_year_id, financialYears.id),
+            eq(invoices.business_id, financialYears.business_id),
             eq(invoices.lifecycle_status, 'finalized')
           )
         )
