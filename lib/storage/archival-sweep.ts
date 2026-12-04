@@ -55,7 +55,7 @@ export async function runArchivalSweep(
     const results = await mapWithConcurrency(
       batch,
       ARCHIVAL_SWEEP_CONCURRENCY,
-      async (c) => archiveClaimedDocument(kind, c.id, c.attempts),
+      async (claim) => archiveClaimedDocument(kind, claim),
     );
 
     for (const res of results) {

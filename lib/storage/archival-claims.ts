@@ -12,34 +12,51 @@ export interface SqlExecutor {
 export interface ClaimedDocument {
   readonly id: string;
   readonly attempts: number;
+  readonly claimId: string;
+  readonly businessId: string;
 }
 
-function isClaimRow(value: unknown): value is { id: string; archival_attempts: number } {
+function isClaimRow(value: unknown): value is { id: string; archival_attempts: number; archival_claim_id: string; business_id: string } {
   return (
     typeof value === 'object' &&
     value !== null &&
     'id' in value &&
     typeof value.id === 'string' &&
     'archival_attempts' in value &&
-    typeof value.archival_attempts === 'number'
+    typeof value.archival_attempts === 'number' &&
+    'archival_claim_id' in value &&
+    typeof value.archival_claim_id === 'string' &&
+    'business_id' in value &&
+    typeof value.business_id === 'string'
   );
 }
 
 function toClaims(rows: readonly unknown[]): ClaimedDocument[] {
-  return rows.filter(isClaimRow).map((row) => ({ id: row.id, attempts: row.archival_attempts }));
+  return rows.filter(isClaimRow).map((row) => ({
+    id: row.id, attempts: row.archival_attempts, claimId: row.archival_claim_id, businessId: row.business_id,
+  }));
 }
 
-const CLAIMABLE = sql`lifecycle_status = 'finalized'
-  AND archival_status IN ('pending', 'failed')
+const PENDING_ARCHIVE = sql`lifecycle_status = 'finalized' AND archival_status IN ('pending', 'failed')`;
+const LEASE_CUTOFF = sql`now() - make_interval(secs => ${ARCHIVAL_LEASE_SECONDS}::double precision)`;
+const CLAIMABLE = sql`${PENDING_ARCHIVE}
   AND archival_attempts < ${ARCHIVAL_MAX_ATTEMPTS}
-  AND (archival_claimed_at IS NULL OR archival_claimed_at < now() - make_interval(secs => ${ARCHIVAL_LEASE_SECONDS}::double precision))`;
+  AND (archival_claimed_at IS NULL OR archival_claimed_at < ${LEASE_CUTOFF})`;
+const TAKE_CLAIM = sql`archival_attempts = archival_attempts + 1, archival_claimed_at = now(), archival_claim_id = gen_random_uuid()`;
+const RELEASE_CLAIM = sql`archival_claimed_at = NULL, archival_claim_id = NULL`;
+
+function activeClaim(claim: ClaimedDocument): SQL {
+  return sql`id = ${claim.id} AND business_id = ${claim.businessId}
+    AND archival_claim_id = ${claim.claimId} AND archival_claimed_at >= ${LEASE_CUTOFF}
+    AND ${PENDING_ARCHIVE}`;
+}
 
 /** Claim ONE specific document (post-finalize path). Plain UPDATE: waits briefly for a concurrent row lock instead of skipping. */
 export async function claimDocumentById(db: SqlExecutor, kind: ArchivalKind, id: string): Promise<ClaimedDocument | null> {
   const result = await db.execute(sql`UPDATE ${table(kind)}
-    SET archival_attempts = archival_attempts + 1, archival_claimed_at = now()
+    SET ${TAKE_CLAIM}
     WHERE id = ${id} AND ${CLAIMABLE}
-    RETURNING id, archival_attempts`);
+    RETURNING id, business_id, archival_attempts, archival_claim_id`);
   return toClaims(result.rows)[0] ?? null;
 }
 
@@ -62,19 +79,20 @@ export async function claimBatch(
       ? sql`TRUE`
       : sql`id NOT IN (${sql.join(excludeIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
   const result = await db.execute(sql`UPDATE ${table(kind)}
-    SET archival_attempts = archival_attempts + 1, archival_claimed_at = now()
+    SET ${TAKE_CLAIM}
     WHERE id IN (
       SELECT id FROM ${table(kind)} WHERE ${CLAIMABLE} AND ${notAlreadyTried}
       ORDER BY finalized_at ASC NULLS LAST, id ASC
       LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-    RETURNING id, archival_attempts`);
+    RETURNING id, business_id, archival_attempts, archival_claim_id`);
   return toClaims(result.rows);
 }
 
-export async function markArchived(db: SqlExecutor, kind: ArchivalKind, id: string, storageKey: string): Promise<void> {
-  await db.execute(sql`UPDATE ${table(kind)}
-    SET pdf_storage_key = ${storageKey}, archival_status = 'archived', archived_at = now(), archival_claimed_at = NULL
-    WHERE id = ${id} AND lifecycle_status = 'finalized'`);
+export async function markArchived(db: SqlExecutor, kind: ArchivalKind, claim: ClaimedDocument, storageKey: string): Promise<boolean> {
+  const result = await db.execute(sql`UPDATE ${table(kind)}
+    SET pdf_storage_key = ${storageKey}, archival_status = 'archived', archived_at = now(), ${RELEASE_CLAIM}
+    WHERE ${activeClaim(claim)} RETURNING id`);
+  return result.rows.length > 0;
 }
 
 /**
@@ -82,25 +100,27 @@ export async function markArchived(db: SqlExecutor, kind: ArchivalKind, id: stri
  * Cloudflare queue (10.5 s per render), so a long queue could outlive the 300 s lease and let another run claim and
  * render the same document again. Never touches an archived row.
  */
-export async function refreshClaim(db: SqlExecutor, kind: ArchivalKind, id: string, businessId: string): Promise<void> {
-  await db.execute(sql`UPDATE ${table(kind)}
+export async function refreshClaim(db: SqlExecutor, kind: ArchivalKind, claim: ClaimedDocument): Promise<boolean> {
+  const result = await db.execute(sql`UPDATE ${table(kind)}
     SET archival_claimed_at = now()
-    WHERE id = ${id} AND business_id = ${businessId}
-      AND archival_status <> 'archived' AND archival_claimed_at IS NOT NULL`);
+    WHERE ${activeClaim(claim)} RETURNING id`);
+  return result.rows.length > 0;
 }
 
 /** Never downgrades an already-archived row (a late failure from an expired lease must not undo a success). */
-export async function markFailed(db: SqlExecutor, kind: ArchivalKind, id: string): Promise<void> {
-  await db.execute(sql`UPDATE ${table(kind)}
-    SET archival_status = 'failed', archival_claimed_at = NULL
-    WHERE id = ${id} AND archival_status <> 'archived'`);
+export async function markFailed(db: SqlExecutor, kind: ArchivalKind, claim: ClaimedDocument): Promise<boolean> {
+  const result = await db.execute(sql`UPDATE ${table(kind)}
+    SET archival_status = 'failed', ${RELEASE_CLAIM}
+    WHERE ${activeClaim(claim)} RETURNING id`);
+  return result.rows.length > 0;
 }
 
 /** Configuration problem (not a document problem): give the attempt back and release the lease. */
-export async function refundAttempt(db: SqlExecutor, kind: ArchivalKind, id: string): Promise<void> {
-  await db.execute(sql`UPDATE ${table(kind)}
-    SET archival_attempts = GREATEST(archival_attempts - 1, 0), archival_claimed_at = NULL
-    WHERE id = ${id} AND archival_status <> 'archived'`);
+export async function refundAttempt(db: SqlExecutor, kind: ArchivalKind, claim: ClaimedDocument): Promise<boolean> {
+  const result = await db.execute(sql`UPDATE ${table(kind)}
+    SET archival_attempts = GREATEST(archival_attempts - 1, 0), ${RELEASE_CLAIM}
+    WHERE ${activeClaim(claim)} RETURNING id`);
+  return result.rows.length > 0;
 }
 
 export async function countExhausted(db: SqlExecutor, kind: ArchivalKind): Promise<number> {
