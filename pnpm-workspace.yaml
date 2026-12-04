@@ -19,6 +19,8 @@ overrides:
   source-map-js: ^1.2.2
   'zod@^4': ^4.6.7
   hono: ^4.13.17
+  # DEP-05: GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.0.
+  'cross-spawn@^7': ^7.1.0
   # Dependabot (2026-11-19): fixed majors for transitive helpers. uuid is used by exceljs (v4 only); the rest are dev/build tools.
   'uuid@<11.1.1': ^11.1.1
   'minimatch@>=7.0.0 <11.0.7': ^11.0.7
