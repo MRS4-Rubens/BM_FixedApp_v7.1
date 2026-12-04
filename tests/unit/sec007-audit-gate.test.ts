@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { assertAuditReport, evaluateAudit, validateAllowlist } from '../../scripts/ci/audit-gate-core.mjs';
 
@@ -365,6 +365,54 @@ describe('SEC-007 reviewer: audit gate fails closed on non-report output', () =>
       ], { encoding: 'utf8' });
       expect(run.status).toBe(status);
       expect(status === 2 ? run.stderr : run.stdout).toMatch(message);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['clean exit', cleanReport, 0, 0, /Result: PASSED/],
+    ['advisory exit with an info finding', infoReport, 1, 0, /info=1.*total=1/],
+    ['advisory exit with a high finding', highReport, 1, 1, /BLOCKING advisories/],
+    ['advisory exit with no findings', cleanReport, 1, 2, /exit status is inconsistent/],
+    ['clean exit with a finding', infoReport, 0, 2, /exit status is inconsistent/],
+    ['unexpected failure with clean-looking output', cleanReport, 7, 2, /ended unexpectedly/],
+    ['advisory exit with inconsistent counts', { ...highReport, metadata: cleanReport.metadata }, 1, 2, /inconsistent/],
+  ])('validates the pnpm command and result for %s', (_, report, pnpmStatus, gateStatus, message) => {
+    // Put the fake executable first in a PATH with no real package manager.
+    const dir = mkdtempSync(resolve('.audit-gate-test-'));
+    try {
+      const allowlist = join(dir, 'allowlist.json');
+      const runner = join(dir, 'dummy-audit.mjs');
+      writeFileSync(allowlist, '{"entries":[]}');
+      writeFileSync(runner, [
+        "import assert from 'node:assert/strict';",
+        "assert.deepEqual(process.argv.slice(2), ['audit', '--prod', '--json', '--audit-level=info']);",
+        'console.log(process.env.AUDIT_TEST_REPORT);',
+        'process.exit(Number(process.env.AUDIT_TEST_STATUS));',
+      ].join('\n'));
+      writeFileSync(join(dir, 'pnpm.cmd'), [
+        '@echo off',
+        '"%AUDIT_TEST_NODE%" "%AUDIT_TEST_RUNNER%" %*',
+        'exit /b %ERRORLEVEL%',
+        '',
+      ].join('\r\n'));
+      writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\nexec "$AUDIT_TEST_NODE" "$AUDIT_TEST_RUNNER" "$@"\n', { mode: 0o755 });
+      const run = spawnSync(process.execPath, [resolve('scripts/ci/audit-gate.mjs'), '--allowlist', allowlist], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          PATH: dir,
+          ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec }),
+          AUDIT_TEST_NODE: process.execPath,
+          AUDIT_TEST_RUNNER: runner,
+          AUDIT_TEST_REPORT: JSON.stringify(report),
+          AUDIT_TEST_STATUS: String(pnpmStatus),
+        },
+      });
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(gateStatus);
+      expect(gateStatus === 2 ? run.stderr : run.stdout).toMatch(message);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
