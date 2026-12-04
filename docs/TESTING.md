@@ -169,7 +169,7 @@ The repo enforces `knip` in CI (Quality gates) to detect dead code and unused fi
 3. **Rules (`rules`)**:
    - `types: off` / `nsTypes: off`: Exporting Props, Result, and schema types across domain and UI modules is our established project convention. All other Knip rules remain strictly enabled.
 
-(No `ignoreBinaries` entry: knip 6 recognises `npx only-allow pnpm` in the `preinstall` script on its own.)
+The `preinstall` hook runs the local `scripts/check-package-manager.cjs` check with Node. It needs no external helper or Knip exception.
 
 Run `pnpm knip` locally before pushing; CI fails on any finding.
 

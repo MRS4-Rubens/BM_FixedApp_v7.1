@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "preinstall": "npx only-allow pnpm",
+    "preinstall": "node scripts/check-package-manager.cjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
