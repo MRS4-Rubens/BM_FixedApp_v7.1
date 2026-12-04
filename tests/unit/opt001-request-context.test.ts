@@ -40,7 +40,7 @@ describe('OPT-001: Request Context & ID Tracking', () => {
       // Space
       expect(requestIdFromHeaders(new Headers({ 'x-request-id': 'bad value' }))).toMatch(uuidRegex);
       // Newline (header injection attempt via mock getter)
-      const newlineHeaders = { get: (name: string) => (name === 'x-vercel-id' ? 'bad\nvalue' : null) };
+      const newlineHeaders = { get: (name: string) => (name === 'x-request-id' ? 'bad\nvalue' : null) };
       expect(requestIdFromHeaders(newlineHeaders)).toMatch(uuidRegex);
       // Quotes
       expect(requestIdFromHeaders(new Headers({ 'x-request-id': '"bad-value"' }))).toMatch(uuidRegex);
