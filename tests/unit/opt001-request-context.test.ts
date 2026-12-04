@@ -19,53 +19,45 @@ describe('OPT-001: Request Context & ID Tracking', () => {
   });
 
   describe('requestIdFromHeaders', () => {
-    it('prefers a valid x-vercel-id', () => {
+    it('uses the request ID and ignores a retired hosting header', () => {
       const headers = new Headers({
         'x-vercel-id': 'iad1:iad1::abc123_xyz-89',
-        'x-request-id': 'req-fallback-456',
+        'x-request-id': 'req-456',
       });
-      expect(requestIdFromHeaders(headers)).toBe('iad1:iad1::abc123_xyz-89');
+      expect(requestIdFromHeaders(headers)).toBe('req-456');
     });
 
-    it('falls back to a valid x-request-id if x-vercel-id is missing', () => {
+    it('uses a valid x-request-id', () => {
       const headers = new Headers({
         'x-request-id': 'req-fallback-456',
       });
       expect(requestIdFromHeaders(headers)).toBe('req-fallback-456');
     });
 
-    it('falls back to a valid x-request-id if x-vercel-id is invalid', () => {
-      const headers = new Headers({
-        'x-vercel-id': 'invalid header with spaces',
-        'x-request-id': 'valid-req-id_123',
-      });
-      expect(requestIdFromHeaders(headers)).toBe('valid-req-id_123');
-    });
-
     it('rejects values with spaces, newlines, quotes or > 128 chars and generates a UUID', () => {
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
       // Space
-      expect(requestIdFromHeaders(new Headers({ 'x-vercel-id': 'bad value' }))).toMatch(uuidRegex);
+      expect(requestIdFromHeaders(new Headers({ 'x-request-id': 'bad value' }))).toMatch(uuidRegex);
       // Newline (header injection attempt via mock getter)
-      const newlineHeaders = { get: (name: string) => (name === 'x-vercel-id' ? 'bad\nvalue' : null) };
+      const newlineHeaders = { get: (name: string) => (name === 'x-request-id' ? 'bad\nvalue' : null) };
       expect(requestIdFromHeaders(newlineHeaders)).toMatch(uuidRegex);
       // Quotes
-      expect(requestIdFromHeaders(new Headers({ 'x-vercel-id': '"bad-value"' }))).toMatch(uuidRegex);
+      expect(requestIdFromHeaders(new Headers({ 'x-request-id': '"bad-value"' }))).toMatch(uuidRegex);
       expect(requestIdFromHeaders(new Headers({ 'x-request-id': "'bad-value'" }))).toMatch(uuidRegex);
       // Semicolon / other special characters
       expect(requestIdFromHeaders(new Headers({ 'x-request-id': 'bad;value' }))).toMatch(uuidRegex);
       // > 128 chars
       const longId = 'a'.repeat(129);
-      expect(requestIdFromHeaders(new Headers({ 'x-vercel-id': longId }))).toMatch(uuidRegex);
+      expect(requestIdFromHeaders(new Headers({ 'x-request-id': longId }))).toMatch(uuidRegex);
 
       // Empty / missing
       expect(requestIdFromHeaders(new Headers())).toMatch(uuidRegex);
     });
 
-    it('accepts valid 128 char IDs', () => {
+    it('accepts valid 128 character IDs', () => {
       const valid128 = 'a'.repeat(128);
-      expect(requestIdFromHeaders(new Headers({ 'x-vercel-id': valid128 }))).toBe(valid128);
+      expect(requestIdFromHeaders(new Headers({ 'x-request-id': valid128 }))).toBe(valid128);
     });
   });
 

@@ -5,7 +5,10 @@ import { PRIVATE_PATH_PREFIXES, siteOrigin } from '@/lib/seo/routes';
 
 describe('FE-006: app/robots.ts and app/sitemap.ts metadata routes', () => {
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.billmatrix.in');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://bizfolio-test.onrender.com');
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('RENDER', 'true');
+    vi.stubEnv('SEO_INDEXING_ENABLED', undefined);
   });
 
   afterEach(() => {
@@ -13,8 +16,7 @@ describe('FE-006: app/robots.ts and app/sitemap.ts metadata routes', () => {
   });
 
   describe('robots()', () => {
-    it('returns disallow all rules for non-production preview deployments', () => {
-      vi.stubEnv('VERCEL_ENV', 'preview');
+    it('returns disallow all rules for Render by default', () => {
       const result = robots();
 
       expect(result).toEqual({
@@ -27,19 +29,10 @@ describe('FE-006: app/robots.ts and app/sitemap.ts metadata routes', () => {
       expect(result.host).toBeUndefined();
     });
 
-    it('returns disallow all rules when VERCEL_ENV is undefined or development', () => {
-      vi.stubEnv('VERCEL_ENV', undefined);
-      const resultUndef = robots();
-      expect(resultUndef).toEqual({
-        rules: {
-          userAgent: '*',
-          disallow: '/',
-        },
-      });
-
-      vi.stubEnv('VERCEL_ENV', 'development');
-      const resultDev = robots();
-      expect(resultDev).toEqual({
+    it('keeps a local production build blocked even with the indexing flag', () => {
+      vi.stubEnv('RENDER', undefined);
+      vi.stubEnv('SEO_INDEXING_ENABLED', 'true');
+      expect(robots()).toEqual({
         rules: {
           userAgent: '*',
           disallow: '/',
@@ -47,8 +40,8 @@ describe('FE-006: app/robots.ts and app/sitemap.ts metadata routes', () => {
       });
     });
 
-    it('returns full allow/disallow matrix, sitemap, and host in production', () => {
-      vi.stubEnv('VERCEL_ENV', 'production');
+    it('returns the allow/disallow matrix, sitemap, and host when Render opts in', () => {
+      vi.stubEnv('SEO_INDEXING_ENABLED', 'true');
       const result = robots();
       const origin = siteOrigin();
 
@@ -72,17 +65,14 @@ describe('FE-006: app/robots.ts and app/sitemap.ts metadata routes', () => {
   });
 
   describe('sitemap()', () => {
-    it('returns empty array when VERCEL_ENV is not production (preview or undefined)', () => {
-      vi.stubEnv('VERCEL_ENV', 'preview');
-      expect(sitemap()).toEqual([]);
-
-      vi.stubEnv('VERCEL_ENV', undefined);
+    it('returns an empty array on Render by default', () => {
       expect(sitemap()).toEqual([]);
     });
 
-    it('returns deterministic sitemap entries in production with expected priorities and frequencies', () => {
-      vi.stubEnv('VERCEL_ENV', 'production');
+    it('lists only public pages on the configured Render origin after opt-in', () => {
+      vi.stubEnv('SEO_INDEXING_ENABLED', 'true');
       const origin = siteOrigin();
+      expect(origin).toBe('https://bizfolio-test.onrender.com');
       const result = sitemap();
 
       expect(result).toHaveLength(3);

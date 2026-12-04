@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { defineConfig } from 'drizzle-kit';
 
-// Local development convenience only. CI/CD and Vercel inject real environment variables,
+// Local development convenience only. GitHub Actions and Render inject environment variables,
 // and a missing .env.local must not crash non-database commands such as `drizzle-kit check`.
 if (existsSync('.env.local')) {
   process.loadEnvFile('.env.local');

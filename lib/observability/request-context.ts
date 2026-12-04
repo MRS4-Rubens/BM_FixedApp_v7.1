@@ -14,11 +14,6 @@ export function currentRequestId(): string | undefined {
 }
 
 export function requestIdFromHeaders(h: { get(name: string): string | null }): string {
-  const vercelId = h.get('x-vercel-id');
-  if (vercelId && SAFE_REQUEST_ID_PATTERN.test(vercelId)) {
-    return vercelId;
-  }
-
   const requestId = h.get('x-request-id');
   if (requestId && SAFE_REQUEST_ID_PATTERN.test(requestId)) {
     return requestId;

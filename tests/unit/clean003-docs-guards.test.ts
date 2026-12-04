@@ -33,7 +33,6 @@ export const PATH_PREFIXES = [
 
 export const ROOT_FILES = new Set([
   'proxy.ts',
-  'vercel.json',
   'package.json',
   'knip.json',
   'next.config.mjs',

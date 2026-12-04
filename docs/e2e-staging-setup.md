@@ -1,12 +1,12 @@
 # E2E Staging Setup (TEST-003, rewritten in LAUNCH-L6)
 
 The Playwright suite (`e2e/`) runs in GitHub Actions (`.github/workflows/e2e.yml`) on every pull request and from
-the manual "Run workflow" button. Since LAUNCH-L5 it no longer uses Vercel previews: **the pull request is built and
+the manual "Run workflow" button. **The pull request is built and
 started on the GitHub runner** and the tests run against `http://localhost:3000`.
 
 ```
 PR push ──► GitHub Action: migrate the test database ──► pnpm build ──► pnpm start (localhost:3000)
-                          ──► wait for /ping ──► Playwright (24 tests) ──► report artifact (kept 7 days)
+                          ──► wait for /ping ──► Playwright ──► report artifact (kept 7 days)
 ```
 
 If a required secret or variable is missing on a same-repository PR or manual run, **E2E staging configuration**
@@ -84,9 +84,8 @@ fake E2E admin account. The suite creates and verifies this account during setup
 Keep the existing shared staging credentials and host list in place. The isolated workflow checks that the database
 differs from shared staging and from forbidden database hosts, and that the Auth URL matches the isolated database.
 After those checks pass, it runs migrations and seeds tax rates on the disposable database, then runs the same
-required Playwright suite. Vercel previews are disabled for these branches because Playwright runs the app on the
-GitHub runner. After review and verification, remove the disposable project and its isolated credentials
-when the branch no longer needs test reruns.
+required Playwright suite against the app on the GitHub runner. After review and verification, remove the
+disposable project and its isolated credentials when the branch no longer needs test reruns.
 
 ---
 

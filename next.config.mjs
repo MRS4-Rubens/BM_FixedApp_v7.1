@@ -2,8 +2,8 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import { buildSecurityHeaderRules } from "./config/security-headers.mjs";
 
 /** @type {import('next').NextConfig} */
-// LAUNCH-L2: one release name for Sentry on Vercel or Render (Render sets RENDER_GIT_COMMIT at build time).
-const releaseName = process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || '';
+// LAUNCH-L2: Render sets the Sentry release commit at build time.
+const releaseName = process.env.RENDER_GIT_COMMIT ?? '';
 
 const nextConfig = {
   // Inlined into browser code so client-side Sentry events carry the same release as the server.
@@ -35,7 +35,7 @@ const sentryOrg = process.env.SENTRY_ORG;
 const sentryProject = process.env.SENTRY_PROJECT;
 const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN;
 
-if ((process.env.VERCEL_ENV === 'production' || process.env.RENDER === 'true') && (!sentryOrg || !sentryProject || !sentryAuthToken)) {
+if (process.env.RENDER === 'true' && (!sentryOrg || !sentryProject || !sentryAuthToken)) {
   console.warn('[sentry] SENTRY_ORG / SENTRY_PROJECT / SENTRY_AUTH_TOKEN missing: source maps will NOT be uploaded');
 }
 

@@ -142,16 +142,11 @@ const text = () => z.string().trim().min(1, 'must not be empty');
 const secret = () => z.string().trim().min(32, 'must be at least 32 characters');
 
 /**
- * SKIP_ENV_VALIDATION=1 is honoured for local/CI builds only. It is ignored on any hosted deployment:
- * Vercel production (VERCEL_ENV=production) and every Render service (Render always sets RENDER=true,
- * at build time and at runtime). LAUNCH-L2: without the Render rule a mistaken variable would switch off
- * the startup safety checks in production.
+ * SKIP_ENV_VALIDATION=1 is honoured for local/CI builds only. Every Render
+ * service sets RENDER=true at build time and runtime, keeping validation on.
  */
 export function isEnvValidationSkipped(source: EnvSource = process.env): boolean {
-  if (source.SKIP_ENV_VALIDATION !== '1') return false;
-  if (source.VERCEL_ENV === 'production') return false;
-  if (source.RENDER === 'true') return false;
-  return true;
+  return source.SKIP_ENV_VALIDATION === '1' && source.RENDER !== 'true';
 }
 
 /* ------------------------------------------------------------------ */
@@ -184,19 +179,6 @@ export type RateLimitEnv = Readonly<{
 /* CORE groups                                                          */
 /* ------------------------------------------------------------------ */
 
-/**
- * Vercel Preview deployments each get their own generated address, so NEXT_PUBLIC_APP_URL cannot be set to one
- * fixed value for the Preview environment. When it is unset on a Preview deployment, use the deployment's own
- * address (VERCEL_URL, a bare host injected by Vercel). Production never falls back: it must set the variable
- * explicitly (ARCH-002 fail-closed), and an explicit value always wins.
- */
-function vercelPreviewOrigin(source: EnvSource): string | null {
-  if (source.VERCEL_ENV !== 'preview') return null;
-  const host = source.VERCEL_URL?.trim() ?? '';
-  if (host === '' || host.includes('/') || host.includes('://')) return null;
-  return `https://${host}`;
-}
-
 function parseAppEnv(source: EnvSource): ParseOutcome<AppEnv> {
   const name = 'NEXT_PUBLIC_APP_URL';
   const fail = (message: string): ParseOutcome<AppEnv> => ({
@@ -207,7 +189,7 @@ function parseAppEnv(source: EnvSource): ParseOutcome<AppEnv> {
   const isProduction = source.NODE_ENV === 'production';
   const strict = isProduction && !isEnvValidationSkipped(source);
   const raw = source[name]?.trim() ?? '';
-  const candidate = raw !== '' ? raw : (vercelPreviewOrigin(source) ?? (isProduction ? '' : DEV_DEFAULT_APP_URL));
+  const candidate = raw || (isProduction ? '' : DEV_DEFAULT_APP_URL);
 
   if (candidate === '') {
     return fail('is required in production (e.g. https://app.example.com)');
@@ -387,7 +369,7 @@ const emailEnv: EnvGroup<EmailEnv> = defineGroup(
 
 /**
  * Plain http:// is accepted ONLY for a loopback Redis REST endpoint (the serverless-redis-http container used by the
- * CI browser tests) and ONLY when validation is skipped, which never happens on Render or Vercel production.
+ * CI browser tests) and ONLY when validation is skipped, which never happens on Render.
  */
 const isLocalHttpUrl = (value: string): boolean => {
   const url = parseHttpUrl(value);

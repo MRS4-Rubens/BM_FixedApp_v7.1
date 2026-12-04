@@ -58,12 +58,13 @@ describe('FE-006: SEO routes & path classification', () => {
     }
   });
 
-  it('tests isIndexableDeployment pure function across deployment environments', () => {
-    expect(isIndexableDeployment({ VERCEL_ENV: 'production' })).toBe(true);
-    expect(isIndexableDeployment({ VERCEL_ENV: 'preview' })).toBe(false);
-    expect(isIndexableDeployment({ VERCEL_ENV: 'development' })).toBe(false);
+  it('enables indexing only when a production Render build explicitly opts in', () => {
+    expect(isIndexableDeployment({ NODE_ENV: 'production', RENDER: 'true', SEO_INDEXING_ENABLED: 'true' })).toBe(true);
+    expect(isIndexableDeployment({ NODE_ENV: 'production', RENDER: 'true' })).toBe(false);
+    expect(isIndexableDeployment({ NODE_ENV: 'production', RENDER: 'true', SEO_INDEXING_ENABLED: 'false' })).toBe(false);
+    expect(isIndexableDeployment({ NODE_ENV: 'production', SEO_INDEXING_ENABLED: 'true' })).toBe(false);
+    expect(isIndexableDeployment({ NODE_ENV: 'development', RENDER: 'true', SEO_INDEXING_ENABLED: 'true' })).toBe(false);
     expect(isIndexableDeployment({})).toBe(false);
-    expect(isIndexableDeployment({ VERCEL_ENV: '' })).toBe(false);
   });
 
   it('tests siteOrigin resolves origin correctly', () => {
