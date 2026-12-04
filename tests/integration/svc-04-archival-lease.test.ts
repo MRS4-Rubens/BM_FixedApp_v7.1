@@ -182,6 +182,7 @@ describe('SVC-04: archival lease renewal and the busy render queue', () => {
     try {
       const id = await pendingInvoice();
       const [claim] = await claimBatch(state.db as never, 'invoice', 1);
+      expect(claim?.id).toBe(id);
       const claims = await import('@/lib/storage/archival-claims');
       const hang = vi.spyOn(claims, 'refreshClaim').mockReturnValue(new Promise<boolean>(() => undefined));
       let rendered = false;
