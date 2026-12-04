@@ -43,8 +43,8 @@ jobs:
       AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION }}
       S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
       S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET || 'bizfolio-backups' }}
-      # Postgres 18 client tools (must be >= the Neon server version).
-      PG_IMAGE: postgres:18
+      # Postgres client tools must be >= the Neon server version. See docs/DEPLOYMENT.md for pin updates.
+      PG_IMAGE: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     steps:
       - name: Check configuration
         run: |
