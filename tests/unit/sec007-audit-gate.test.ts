@@ -402,6 +402,7 @@ describe('SEC-007 reviewer: audit gate fails closed on non-report output', () =>
         cwd: dir,
         encoding: 'utf8',
         env: {
+          NODE_ENV: 'test',
           PATH: dir,
           ...(process.platform === 'win32' && { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec }),
           AUDIT_TEST_NODE: process.execPath,
