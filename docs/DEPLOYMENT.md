@@ -149,11 +149,21 @@ If any query returns a non-zero count, remediate legacy rows before migrating:
 - **Tuning Guidance**: To tune pool limits, edit `lib/db/pool-config.ts` directly (re-checking Neon compute/pooler limits). There is intentionally no environment variable override.
 
 ### PDF Archival Runbook (API-008)
+- **Claim ID rollout:** Apply migration `0039_cleanup03_archive_claim_id` before deploying the worker code that requires it. Prevent old and new archival workers from overlapping by pausing scheduled archival, stopping new document finalizations and letting in-flight work finish before switching. Resume archival after the new version is running.
+- **Uncertain uploads:** Keep potentially published PDFs until you can reconcile them. With archival paused and in-flight workers drained, compare candidate object keys to the stored `pdf_storage_key` values in both tables before deleting any unreferenced object.
 - **Re-queue an exhausted document:**
   ```sql
-  UPDATE invoices SET archival_attempts = 0, archival_status = 'pending', archival_claimed_at = NULL WHERE id = '<uuid>';
+  UPDATE invoices
+  SET archival_attempts = 0, archival_status = 'pending', archival_claimed_at = NULL, archival_claim_id = NULL
+  WHERE id = '<uuid>' AND lifecycle_status = 'finalized' AND archival_status IN ('pending', 'failed')
+    AND archival_attempts >= 5
+    AND (archival_claimed_at IS NULL OR archival_claimed_at < now() - interval '5 minutes');
   -- Or for credit notes:
-  UPDATE credit_notes SET archival_attempts = 0, archival_status = 'pending', archival_claimed_at = NULL WHERE id = '<uuid>';
+  UPDATE credit_notes
+  SET archival_attempts = 0, archival_status = 'pending', archival_claimed_at = NULL, archival_claim_id = NULL
+  WHERE id = '<uuid>' AND lifecycle_status = 'finalized' AND archival_status IN ('pending', 'failed')
+    AND archival_attempts >= 5
+    AND (archival_claimed_at IS NULL OR archival_claimed_at < now() - interval '5 minutes');
   ```
 - **Pre-deploy backlog check:**
   ```sql

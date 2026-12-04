@@ -31,6 +31,7 @@ export const creditNotes = pgTable('credit_notes', {
   archival_attempts: integer('archival_attempts').notNull().default(0),
   archived_at: timestamp('archived_at', { withTimezone: true }),
   archival_claimed_at: timestamp('archival_claimed_at', { withTimezone: true }),
+  archival_claim_id: uuid('archival_claim_id'),
   finalized_at: timestamp('finalized_at', { withTimezone: true }),
   seller_gstin_snapshot: varchar('seller_gstin_snapshot', { length: 15 }),
   ...sellerSnapshotColumns(),

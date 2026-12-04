@@ -19,6 +19,7 @@ import {
 
 const DRIZZLE_DIR = join(process.cwd(), 'drizzle');
 const CURRENT_MIGRATION_TAG = '0023_api008_archival_state';
+const CLAIM_MIGRATION_TAG = '0039_cleanup03_archive_claim_id';
 const PREVIOUS_MIGRATION_TAG = '0022_db007_audit_log_append_only';
 
 interface JournalEntry {
@@ -155,7 +156,7 @@ async function createFinalizedCreditNote(
 describe('API-008: serverless PDF archival claims and integrity (PGlite)', () => {
   it('1. claimDocumentById on a pending finalized invoice returns attempts=1 and sets archival_claimed_at', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -175,7 +176,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('2. immediate second claimDocumentById returns null (lease protection)', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -189,7 +190,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('3. after setting archival_claimed_at to past lease expiry it can be re-claimed with incremented attempts', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -209,7 +210,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('4. a DRAFT invoice is never claimed by id or batch and its attempts stay 0', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -230,7 +231,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('5. document with archival_attempts = 5 is exhausted and never claimed', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -244,15 +245,16 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('6. markArchived sets status/key/archived_at and clears lease; markFailed after does not downgrade', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
     const invId = await createFinalizedInvoice(pg, fx);
-    await claimDocumentById(db, 'invoice', invId);
+    const claim = await claimDocumentById(db, 'invoice', invId);
+    if (!claim) throw new Error('Expected a claim');
 
     const storageKey = 'invoices/test-biz/2026-27/inv-1.pdf';
-    await markArchived(db, 'invoice', invId, storageKey);
+    expect(await markArchived(db, 'invoice', claim, storageKey)).toBe(true);
 
     const afterArchive = (await pg.query<{
       archival_status: string;
@@ -269,7 +271,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
     expect(afterArchive?.archived_at).not.toBeNull();
 
     // Late failure must not downgrade archived status
-    await markFailed(db, 'invoice', invId);
+    expect(await markFailed(db, 'invoice', claim)).toBe(false);
 
     const afterFailed = (await pg.query<{ archival_status: string }>(
       'SELECT archival_status FROM invoices WHERE id = $1',
@@ -280,7 +282,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('7. refundAttempt decrements attempts (never below 0) and clears the lease', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -288,7 +290,8 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
     const claim = await claimDocumentById(db, 'invoice', invId);
     expect(claim?.attempts).toBe(1);
 
-    await refundAttempt(db, 'invoice', invId);
+    if (!claim) throw new Error('Expected a claim');
+    expect(await refundAttempt(db, 'invoice', claim)).toBe(true);
 
     const row = (await pg.query<{ archival_attempts: number; archival_claimed_at: string | null }>(
       'SELECT archival_attempts, archival_claimed_at FROM invoices WHERE id = $1',
@@ -299,7 +302,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
     expect(row?.archival_claimed_at).toBeNull();
 
     // Refunding again stays at 0
-    await refundAttempt(db, 'invoice', invId);
+    expect(await refundAttempt(db, 'invoice', claim)).toBe(false);
     const row2 = (await pg.query<{ archival_attempts: number }>(
       'SELECT archival_attempts FROM invoices WHERE id = $1',
       [invId],
@@ -309,7 +312,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('8. claimBatch honours limit, ordering by finalized_at, and handles credit notes independently', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const db = drizzle(pg, { schema });
     const fx = await createBaseFixture(pg);
 
@@ -339,7 +342,7 @@ describe('API-008: serverless PDF archival claims and integrity (PGlite)', () =>
 
   it('9. immutability triggers: updating archival columns on finalized documents succeeds, while financial columns raise BM_IMMUTABLE_RECORD', async () => {
     const pg = new PGlite();
-    await applyMigrations(pg, CURRENT_MIGRATION_TAG);
+    await applyMigrations(pg, CLAIM_MIGRATION_TAG);
     const fx = await createBaseFixture(pg);
 
     const invId = await createFinalizedInvoice(pg, fx);

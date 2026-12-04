@@ -25,6 +25,7 @@ export const DATA_EXPORT_VERSION = 1;
 export const EXPORT_FIELD_DENYLIST = [
   'auth_user_id',
   'archival_attempts',
+  'archival_claim_id',
   'archival_claimed_at',
   'archival_status',
   'archived_at',

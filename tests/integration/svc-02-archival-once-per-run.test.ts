@@ -4,6 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as schema from '@/lib/db/schema';
+import type { ClaimedDocument } from '@/lib/storage/archival-claims';
 
 /**
  * SVC-02: a short outage during the nightly sweep must cost each document ONE attempt, not all five. The REAL sweep
@@ -21,13 +22,13 @@ vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn() }));
 vi.mock('@/lib/storage/archival-core', async () => {
   const claims = await vi.importActual<typeof import('@/lib/storage/archival-claims')>('@/lib/storage/archival-claims');
   return {
-    archiveClaimedDocument: async (kind: 'invoice' | 'credit_note', id: string) => {
+    archiveClaimedDocument: async (kind: 'invoice' | 'credit_note', claim: ClaimedDocument) => {
       state.clock += 10_500; // each render waits ~10.5 s in the real Cloudflare queue
       if (state.mode === 'succeed') {
-        await claims.markArchived(state.db as never, kind, id, `pdfs/${id}.pdf`);
+        await claims.markArchived(state.db as never, kind, claim, `pdfs/${claim.id}.pdf`);
         return { success: true };
       }
-      await claims.markFailed(state.db as never, kind, id);
+      await claims.markFailed(state.db as never, kind, claim);
       return { success: false, error: 'Cloudflare 503 (simulated outage)' };
     },
   };

@@ -1,11 +1,12 @@
 import * as Sentry from '@sentry/nextjs';
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
 import { invoices, creditNotes, financialYears } from '@/lib/db/schema';
 import { isEnvConfigError } from '@/lib/env';
 import { buildArchivalHtml } from '@/lib/pdf/archival-document';
 import { PdfRenderError, renderHtmlToPdfBuffer } from '@/lib/pdf/html-to-pdf-provider';
-import { uploadFileToStorage } from '@/lib/storage/idrive';
+import { deleteFileFromStorage, uploadFileToStorage } from '@/lib/storage/idrive';
 import { logError } from '@/lib/actions/_shared/logger';
 import {
   ARCHIVAL_MAX_ATTEMPTS,
@@ -17,6 +18,7 @@ import {
   markFailed,
   refreshClaim,
   refundAttempt,
+  type ClaimedDocument,
 } from './archival-claims';
 
 export interface ArchivalResult {
@@ -27,6 +29,14 @@ export interface ArchivalResult {
 
 /** SVC-04: the lease renewal runs inside the shared render queue, so it must never hold the queue for long. */
 const LEASE_REFRESH_DEADLINE_MS = 3_000;
+
+class LostArchivalClaim extends PdfRenderError {
+  constructor() {
+    super('network', 'The archival claim is no longer active.');
+  }
+}
+
+const CLAIM_LOST = { success: false, skipped: true, error: 'The archival claim is no longer active.' } as const;
 
 async function withDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -55,18 +65,18 @@ interface DocumentContext {
   readonly financialYearId: string;
 }
 
-async function loadDocumentContext(kind: ArchivalKind, id: string): Promise<DocumentContext | null> {
+async function loadDocumentContext(kind: ArchivalKind, { id, businessId }: ClaimedDocument): Promise<DocumentContext | null> {
   if (kind === 'invoice') {
     const rows = await db
       .select({ businessId: invoices.business_id, financialYearId: invoices.financial_year_id })
       .from(invoices)
-      .where(eq(invoices.id, id));
+      .where(and(eq(invoices.id, id), eq(invoices.business_id, businessId)));
     return rows[0] ?? null;
   } else {
     const rows = await db
       .select({ businessId: creditNotes.business_id, financialYearId: creditNotes.financial_year_id })
       .from(creditNotes)
-      .where(eq(creditNotes.id, id));
+      .where(and(eq(creditNotes.id, id), eq(creditNotes.business_id, businessId)));
     return rows[0] ?? null;
   }
 }
@@ -85,11 +95,11 @@ async function loadFinancialYearLabel(financialYearId: string): Promise<string |
  */
 export async function archiveClaimedDocument(
   kind: ArchivalKind,
-  id: string,
-  attempts: number,
+  claim: ClaimedDocument,
 ): Promise<ArchivalResult> {
+  const { id, attempts } = claim;
   try {
-    const doc = await loadDocumentContext(kind, id);
+    const doc = await loadDocumentContext(kind, claim);
     if (!doc) {
       throw new Error(`${kind === 'invoice' ? 'Invoice' : 'Credit note'} not found`);
     }
@@ -101,27 +111,40 @@ export async function archiveClaimedDocument(
 
     const { html } = await buildArchivalHtml(kind, id);
     const pdfBuffer = await renderHtmlToPdfBuffer(html, {
-      // SVC-04: renew the lease when this document's turn in the render queue comes (bounded, never fatal).
+      // SVC-04: bound the renewal wait. A confirmed lost claim does not enter the renderer.
       onTurn: async () => {
+        let active: boolean;
         try {
-          await withDeadline(refreshClaim(db, kind, id, doc.businessId), LEASE_REFRESH_DEADLINE_MS, 'Archival lease refresh');
+          active = await withDeadline(refreshClaim(db, kind, claim), LEASE_REFRESH_DEADLINE_MS, 'Archival lease refresh');
         } catch (refreshErr: unknown) {
           logError('archival-refresh-claim-failed', refreshErr, { kind, documentId: id });
+          return;
         }
+        if (!active) throw new LostArchivalClaim();
       },
     });
     const pathPrefix = kind === 'invoice' ? 'invoices' : 'credit-notes';
-    const storageKey = `${pathPrefix}/${doc.businessId}/${fyLabel}/${id}.pdf`;
+    // A late upload must never overwrite the PDF another worker published.
+    const storageKey = `${pathPrefix}/${doc.businessId}/${fyLabel}/${id}/${randomUUID()}.pdf`;
 
     await uploadFileToStorage(storageKey, pdfBuffer, 'application/pdf');
-    await markArchived(db, kind, id, storageKey);
+    // Only delete after an explicit no-match. A database error may have followed a committed update.
+    if (!await markArchived(db, kind, claim, storageKey)) {
+      try {
+        await deleteFileFromStorage(storageKey);
+      } catch (cleanupError: unknown) {
+        logError('archival-unused-pdf-cleanup-failed', cleanupError, { kind, documentId: id, storageKey });
+      }
+      return CLAIM_LOST;
+    }
 
     return { success: true };
   } catch (error: unknown) {
+    if (error instanceof LostArchivalClaim) return CLAIM_LOST;
     // Configuration problem or a full render queue (SVC-04): not the document's fault, give the attempt back.
     if (isEnvConfigError(error) || (error instanceof PdfRenderError && error.kind === 'busy')) {
       try {
-        await refundAttempt(db, kind, id);
+        if (!await refundAttempt(db, kind, claim)) return CLAIM_LOST;
       } catch (refundErr: unknown) {
         logError('archival-refund-failed', refundErr, { kind, documentId: id });
       }
@@ -131,15 +154,13 @@ export async function archiveClaimedDocument(
     logError('archival-failed', error, { kind, documentId: id, attempts });
 
     try {
-      await markFailed(db, kind, id);
+      if (!await markFailed(db, kind, claim)) return CLAIM_LOST;
+      if (attempts >= ARCHIVAL_MAX_ATTEMPTS) alertArchivalExhausted(kind, id, attempts);
     } catch (markErr: unknown) {
       logError('archival-mark-failed', markErr, { kind, documentId: id });
     }
 
     const message = error instanceof Error ? error.message : 'Unknown archival error';
-    if (attempts >= ARCHIVAL_MAX_ATTEMPTS) {
-      alertArchivalExhausted(kind, id, attempts);
-    }
     return { success: false, error: message };
   }
 }
@@ -156,5 +177,5 @@ export async function archiveDocument(kind: ArchivalKind, id: string): Promise<A
       error: 'Not claimable (already archived, leased by another worker, exhausted, or not finalized).',
     };
   }
-  return archiveClaimedDocument(kind, claim.id, claim.attempts);
+  return archiveClaimedDocument(kind, claim);
 }
