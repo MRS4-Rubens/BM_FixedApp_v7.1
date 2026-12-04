@@ -742,16 +742,33 @@ describe('Feature C: notifications (PGlite)', () => {
     const query = pg.query.bind(pg);
     vi.spyOn(pg, 'query').mockImplementationOnce(async <T>(...args: Parameters<PGlite['query']>) => {
       const claimed = await query<T>(...args);
-      await query('UPDATE notifications SET email_attempts = email_attempts + 1 WHERE id = $1', [first.id]);
+      await query(`UPDATE notifications SET email_claimed_at = email_claimed_at + interval '1 second' WHERE id = $1`, [first.id]);
       return claimed;
     });
 
     const send = vi.fn(async () => true);
     expect(await deliverNotificationEmails({ send })).toMatchObject({ claimed: 2, emails: 0 });
     expect(send).not.toHaveBeenCalled();
-    const { rows: active } = await pg.query(`SELECT id FROM notifications WHERE business_id = $1
+    const { rows: active } = await pg.query<{ email_attempts: number }>(`SELECT email_attempts FROM notifications WHERE business_id = $1
       AND email_state = 'sending' AND email_claimed_at IS NOT NULL`, [biz]);
-    expect(active).toHaveLength(2);
+    expect(active.map((row) => row.email_attempts)).toEqual([0, 0]);
+  });
+
+  it('sends an unreplaced claim after its lease expires without burning its last attempt', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+    await pg.query('UPDATE notifications SET email_attempts = 2 WHERE business_id = $1', [biz]);
+    const query = pg.query.bind(pg);
+    // Start with a claim already old enough to model waiting behind slow sends.
+    vi.spyOn(pg, 'query').mockImplementationOnce(<T>(...[statement, ...args]: Parameters<PGlite['query']>) =>
+      query<T>(statement.replace('email_claimed_at = now()', "email_claimed_at = now() - interval '16 minutes'"), ...args),
+    );
+
+    const send = vi.fn(async () => true);
+    expect(await deliverNotificationEmails({ send })).toMatchObject({ claimed: 1, sent: 1, emails: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await rows(biz))[0]).toMatchObject({ email_state: 'sent', email_attempts: 3 });
   });
 
   it('actions only ever see and change the signed-in person\'s own items and choices', async () => {

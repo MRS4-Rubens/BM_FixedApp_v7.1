@@ -12,7 +12,7 @@ import { isNotificationCategory } from './guards';
 import { NOTIFICATION_SETTINGS_LINK } from './messages';
 import { resolveNotificationPrefs, wantsEmail } from './prefs';
 
-/** Give up on an e-mail after this many tries (each try is counted when the row is claimed). */
+/** Only dispatch attempts count toward this limit. */
 const NOTIFICATION_EMAIL_MAX_ATTEMPTS = 3;
 /** A claim older than this belongs to a crashed sender and may be taken again. */
 const STALE_CLAIM_MINUTES = 15;
@@ -50,6 +50,7 @@ interface ClaimedRow {
   readonly link: string | null;
   readonly urgent: boolean;
   readonly attempts: number;
+  readonly claimedAt: string;
 }
 
 function asClaimedRow(value: unknown): ClaimedRow | null {
@@ -62,7 +63,8 @@ function asClaimedRow(value: unknown): ClaimedRow | null {
     typeof row.category !== 'string' ||
     typeof row.title !== 'string' ||
     typeof row.body !== 'string' ||
-    typeof row.urgent !== 'boolean'
+    typeof row.urgent !== 'boolean' ||
+    typeof row.claimed_at !== 'string'
   ) {
     return null;
   }
@@ -77,6 +79,7 @@ function asClaimedRow(value: unknown): ClaimedRow | null {
     link: typeof row.link === 'string' ? row.link : null,
     urgent: row.urgent,
     attempts: Number.isFinite(attempts) ? attempts : NOTIFICATION_EMAIL_MAX_ATTEMPTS,
+    claimedAt: row.claimed_at,
   };
 }
 
@@ -101,7 +104,7 @@ const defaultSender: EmailSender = async (email) => {
 };
 
 function claimKeys(rows: readonly ClaimedRow[]) {
-  return sql.join(rows.map(({ id, attempts }) => sql`(${id}::uuid, ${attempts}::int)`), sql`, `);
+  return sql.join(rows.map(({ id, claimedAt }) => sql`(${id}::uuid, ${claimedAt}::timestamptz)`), sql`, `);
 }
 
 /**
@@ -116,7 +119,7 @@ async function claimRows(onlyIds: readonly string[] | undefined): Promise<Claime
       : sql`AND n.urgent = true AND n.id IN (${sql.join(onlyIds.map((id) => sql`${id}::uuid`), sql`, `)})`;
   const result = await db.execute(sql`
     UPDATE notifications AS target
-    SET email_state = 'sending', email_claimed_at = now(), email_attempts = target.email_attempts + 1
+    SET email_state = 'sending', email_claimed_at = now()
     WHERE target.id IN (
       SELECT n.id FROM notifications n
       WHERE (n.email_state = 'pending'
@@ -129,22 +132,24 @@ async function claimRows(onlyIds: readonly string[] | undefined): Promise<Claime
       FOR UPDATE SKIP LOCKED
     )
     RETURNING target.id, target.business_id, target.user_id, target.category, target.title, target.body,
-              target.link, target.urgent, target.email_attempts
+              target.link, target.urgent, target.email_attempts, target.email_claimed_at::text AS claimed_at
   `);
   return result.rows.map(asClaimedRow).filter((row): row is ClaimedRow => row !== null);
 }
 
-/** Persist the dispatch barrier for the entire e-mail, or for none of its rows. */
+/** Persist the dispatch barrier for the entire e-mail, or for none of its rows.
+ * An expired lease may be replaced. Until it is, its owner can still dispatch under the row lock.
+ */
 async function beginDispatch(rows: readonly ClaimedRow[]): Promise<boolean> {
   const result = await db.execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id FROM notifications
-      WHERE (id, email_attempts) IN (${claimKeys(rows)}) AND email_state = 'sending'
-        AND email_claimed_at >= ${claimCutoff}
+      WHERE (id, email_claimed_at) IN (${claimKeys(rows)}) AND email_state = 'sending'
+        AND email_attempts < ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int
       ORDER BY id
       FOR UPDATE
     )
-    UPDATE notifications SET email_claimed_at = NULL
+    UPDATE notifications SET email_claimed_at = NULL, email_attempts = email_attempts + 1
     WHERE id IN (SELECT id FROM owned) AND (SELECT count(*) FROM owned) = ${rows.length}::int
     RETURNING id
   `);
@@ -160,12 +165,15 @@ async function finishEmailRows(
   const state = outcome === 'retry'
     ? sql`CASE WHEN email_attempts >= ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int THEN 'failed' ELSE 'pending' END`
     : sql`${outcome}`;
-  const phaseGuard = phase === 'dispatching' ? sql`email_claimed_at IS NULL` : sql`email_claimed_at IS NOT NULL`;
+  const owned = phase === 'dispatching'
+    ? sql`email_claimed_at IS NULL AND (id, email_attempts) IN (
+        ${sql.join(rows.map(({ id, attempts }) => sql`(${id}::uuid, ${attempts + 1}::int)`), sql`, `)})`
+    : sql`(id, email_claimed_at) IN (${claimKeys(rows)})`;
   await db.execute(sql`
     UPDATE notifications
     SET email_state = ${state}, emailed_at = ${outcome === 'sent' ? sql`now()` : sql`NULL`},
         email_claimed_at = NULL
-    WHERE (id, email_attempts) IN (${claimKeys(rows)}) AND email_state = 'sending' AND ${phaseGuard}
+    WHERE email_state = 'sending' AND ${owned}
   `);
 }
 
@@ -221,7 +229,7 @@ export async function deliverNotificationEmails(
   try {
     appUrl = getAppEnv().NEXT_PUBLIC_APP_URL;
   } catch (error: unknown) {
-    // No app URL configured: we cannot build links. Give the rows back untouched (as a failed try) and stop.
+    // No app URL configured: give the rows back without consuming a dispatch attempt.
     logError('notification-email', error, { reason: 'app url' });
     await finishEmailRows(claimed, 'claimed', 'retry');
     return { claimed: claimed.length, sent: 0, skipped: 0, failed: claimed.length, emails: 0 };
