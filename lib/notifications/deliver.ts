@@ -141,6 +141,7 @@ async function claimRows(onlyIds: readonly string[] | undefined): Promise<Claime
  * An expired lease may be replaced. Until it is, its owner can still dispatch under the row lock.
  */
 async function beginDispatch(rows: readonly ClaimedRow[]): Promise<boolean> {
+  const expectedRows = rows.length;
   const result = await db.execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id FROM notifications
@@ -150,10 +151,10 @@ async function beginDispatch(rows: readonly ClaimedRow[]): Promise<boolean> {
       FOR UPDATE
     )
     UPDATE notifications SET email_claimed_at = NULL, email_attempts = email_attempts + 1
-    WHERE id IN (SELECT id FROM owned) AND (SELECT count(*) FROM owned) = ${rows.length}::int
+    WHERE id IN (SELECT id FROM owned) AND (SELECT count(*) FROM owned) = ${expectedRows}::int
     RETURNING id
   `);
-  return result.rows.length === rows.length;
+  return result.rows.length === expectedRows;
 }
 
 async function finishEmailRows(
