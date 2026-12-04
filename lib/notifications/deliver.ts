@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import * as React from 'react';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
@@ -17,6 +16,7 @@ import { resolveNotificationPrefs, wantsEmail } from './prefs';
 const NOTIFICATION_EMAIL_MAX_ATTEMPTS = 3;
 /** A claim older than this belongs to a crashed sender and may be taken again. */
 const STALE_CLAIM_MINUTES = 15;
+const claimCutoff = sql`now() - make_interval(mins => ${STALE_CLAIM_MINUTES}::int)`;
 /** Never e-mail news older than this (a long outage should not flood people with stale reminders). */
 const MAX_AGE_DAYS = 3;
 /** The daily summary lists at most this many items; the rest are counted. */
@@ -27,11 +27,10 @@ export interface OutgoingEmail {
   readonly to: string;
   readonly subject: string;
   readonly react: React.ReactElement;
-  readonly idempotencyKey: string;
 }
 
-/** Returns true when the provider accepted the e-mail. Must not throw. */
-export type EmailSender = (email: OutgoingEmail) => Promise<boolean>;
+/** True means accepted, false means definitely rejected, and 'uncertain' means it may have been sent. */
+export type EmailSender = (email: OutgoingEmail) => Promise<boolean | 'uncertain'>;
 
 export interface DeliverySummary {
   readonly claimed: number;
@@ -83,34 +82,31 @@ function asClaimedRow(value: unknown): ClaimedRow | null {
 
 const defaultSender: EmailSender = async (email) => {
   try {
-    const result = await getMailer().emails.send(
-      {
-        from: appSender('alerts'),
-        to: [email.to],
-        replyTo: supportReplyTo(),
-        subject: email.subject,
-        react: email.react,
-      },
-      { idempotencyKey: email.idempotencyKey },
-    );
+    const result = await getMailer().emails.send({
+      from: appSender('alerts'),
+      to: [email.to],
+      replyTo: supportReplyTo(),
+      subject: email.subject,
+      react: email.react,
+    });
     if (result.error) {
       logError('notification-email', toLoggableError(result.error), {});
-      return false;
+      return result.error.deliveryUncertain ? 'uncertain' : false;
     }
     return true;
   } catch (error: unknown) {
     logError('notification-email', error, {});
-    return false;
+    return 'uncertain';
   }
 };
 
-function idempotencyKeyFor(ids: readonly string[]): string {
-  const digest = createHash('sha256').update([...ids].sort().join(',')).digest('hex').slice(0, 40);
-  return `notif:${digest}`;
+function claimKeys(rows: readonly ClaimedRow[]) {
+  return sql.join(rows.map(({ id, attempts }) => sql`(${id}::uuid, ${attempts}::int)`), sql`, `);
 }
 
 /**
- * Atomically takes ownership of e-mailable rows: pending ones, plus 'sending' ones whose claim went stale.
+ * Atomically takes pending rows and stale claims that have not entered dispatch.
+ * A sending row with a null claim time may already have reached the provider and cannot be reclaimed.
  * FOR UPDATE SKIP LOCKED means two senders running at once never take the same row.
  */
 async function claimRows(onlyIds: readonly string[] | undefined): Promise<ClaimedRow[]> {
@@ -124,7 +120,8 @@ async function claimRows(onlyIds: readonly string[] | undefined): Promise<Claime
     WHERE target.id IN (
       SELECT n.id FROM notifications n
       WHERE (n.email_state = 'pending'
-             OR (n.email_state = 'sending' AND n.email_claimed_at < now() - make_interval(mins => ${STALE_CLAIM_MINUTES}::int)))
+             OR (n.email_state = 'sending' AND n.email_claimed_at < ${claimCutoff}))
+        AND n.email_attempts < ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int
         AND n.created_at > now() - make_interval(days => ${MAX_AGE_DAYS}::int)
         ${idFilter}
       ORDER BY n.created_at
@@ -137,38 +134,48 @@ async function claimRows(onlyIds: readonly string[] | undefined): Promise<Claime
   return result.rows.map(asClaimedRow).filter((row): row is ClaimedRow => row !== null);
 }
 
-async function markSent(ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
-  await db.execute(sql`
-    UPDATE notifications SET email_state = 'sent', emailed_at = now(), email_claimed_at = NULL
-    WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) AND email_state = 'sending'
+/** Persist the dispatch barrier for the entire e-mail, or for none of its rows. */
+async function beginDispatch(rows: readonly ClaimedRow[]): Promise<boolean> {
+  const result = await db.execute(sql`
+    WITH owned AS MATERIALIZED (
+      SELECT id FROM notifications
+      WHERE (id, email_attempts) IN (${claimKeys(rows)}) AND email_state = 'sending'
+        AND email_claimed_at >= ${claimCutoff}
+      ORDER BY id
+      FOR UPDATE
+    )
+    UPDATE notifications SET email_claimed_at = NULL
+    WHERE id IN (SELECT id FROM owned) AND (SELECT count(*) FROM owned) = ${rows.length}::int
+    RETURNING id
   `);
+  return result.rows.length === rows.length;
 }
 
-async function markSkipped(ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
-  await db.execute(sql`
-    UPDATE notifications SET email_state = 'skipped', email_claimed_at = NULL
-    WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) AND email_state = 'sending'
-  `);
-}
-
-/** A failed try goes back to 'pending' for the next run, or to 'failed' once the attempt limit is reached. */
-async function markFailedTry(ids: readonly string[]): Promise<void> {
-  if (ids.length === 0) return;
+async function finishEmailRows(
+  rows: readonly ClaimedRow[],
+  phase: 'claimed' | 'dispatching',
+  outcome: 'sent' | 'skipped' | 'retry' | 'failed',
+): Promise<void> {
+  if (rows.length === 0) return;
+  const state = outcome === 'retry'
+    ? sql`CASE WHEN email_attempts >= ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int THEN 'failed' ELSE 'pending' END`
+    : sql`${outcome}`;
+  const phaseGuard = phase === 'dispatching' ? sql`email_claimed_at IS NULL` : sql`email_claimed_at IS NOT NULL`;
   await db.execute(sql`
     UPDATE notifications
-    SET email_state = CASE WHEN email_attempts >= ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int THEN 'failed' ELSE 'pending' END,
+    SET email_state = ${state}, emailed_at = ${outcome === 'sent' ? sql`now()` : sql`NULL`},
         email_claimed_at = NULL
-    WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) AND email_state = 'sending'
+    WHERE (id, email_attempts) IN (${claimKeys(rows)}) AND email_state = 'sending' AND ${phaseGuard}
   `);
 }
 
-/** Rows still waiting after MAX_AGE_DAYS are given up on, so the queue can never grow without limit. */
+/** Close aged-out rows and abandoned claims that already used their last attempt. */
 export async function expireStaleEmailQueue(): Promise<void> {
   await db.execute(sql`
     UPDATE notifications SET email_state = 'failed', email_claimed_at = NULL
-    WHERE email_state IN ('pending', 'sending') AND created_at <= now() - make_interval(days => ${MAX_AGE_DAYS}::int)
+    WHERE email_state IN ('pending', 'sending')
+      AND (created_at <= now() - make_interval(days => ${MAX_AGE_DAYS}::int)
+           OR (email_attempts >= ${NOTIFICATION_EMAIL_MAX_ATTEMPTS}::int AND email_claimed_at < ${claimCutoff}))
   `);
 }
 
@@ -216,12 +223,12 @@ export async function deliverNotificationEmails(
   } catch (error: unknown) {
     // No app URL configured: we cannot build links. Give the rows back untouched (as a failed try) and stop.
     logError('notification-email', error, { reason: 'app url' });
-    await markFailedTry(claimed.map((row) => row.id));
+    await finishEmailRows(claimed, 'claimed', 'retry');
     return { claimed: claimed.length, sent: 0, skipped: 0, failed: claimed.length, emails: 0 };
   }
   const settingsUrl = `${appUrl}${NOTIFICATION_SETTINGS_LINK}`;
 
-  const skipped: string[] = [];
+  const skipped: ClaimedRow[] = [];
   const groups = new Map<string, { to: string; businessId: string; rows: ClaimedRow[]; urgent: boolean }>();
   for (const row of claimed) {
     const person = personById.get(row.userId);
@@ -229,12 +236,12 @@ export async function deliverNotificationEmails(
     const address = person?.email ?? '';
     const category = isNotificationCategory(row.category) ? row.category : null;
     if (!stillMember || !address.includes('@') || category === null) {
-      skipped.push(row.id);
+      skipped.push(row);
       continue;
     }
     // A person who switched this off (or the summary off) since the row was created is respected now.
     if (!wantsEmail(resolveNotificationPrefs(person.prefs), category, row.urgent)) {
-      skipped.push(row.id);
+      skipped.push(row);
       continue;
     }
     const key = row.urgent ? `urgent:${row.id}` : `digest:${row.userId}:${row.businessId}`;
@@ -242,7 +249,7 @@ export async function deliverNotificationEmails(
     group.rows.push(row);
     groups.set(key, group);
   }
-  await markSkipped(skipped);
+  await finishEmailRows(skipped, 'claimed', 'skipped');
 
   let sent = 0;
   let failed = 0;
@@ -260,11 +267,9 @@ export async function deliverNotificationEmails(
     const subject = group.urgent && first
       ? `${first.title} — ${businessName}`
       : `${group.rows.length} ${group.rows.length === 1 ? 'thing needs' : 'things need'} your attention — ${businessName}`;
-    const ids = group.rows.map((row) => row.id);
-    const ok = await send({
+    const email = {
       to: group.to,
       subject,
-      idempotencyKey: idempotencyKeyFor(ids),
       react: React.createElement(NotificationEmail, {
         businessName,
         heading,
@@ -273,14 +278,19 @@ export async function deliverNotificationEmails(
         settingsUrl,
         appUrl: `${appUrl}/dashboard`,
       }),
+    };
+    if (!await beginDispatch(group.rows)) continue;
+    const result = await send(email).catch((error: unknown) => {
+      logError('notification-email', error, {});
+      return 'uncertain' as const;
     });
+    const outcome = result === true ? 'sent' : result === false ? 'retry' : 'failed';
+    await finishEmailRows(group.rows, 'dispatching', outcome);
     emails += 1;
-    if (ok) {
-      await markSent(ids);
-      sent += ids.length;
+    if (result === true) {
+      sent += group.rows.length;
     } else {
-      await markFailedTry(ids);
-      failed += ids.length;
+      failed += group.rows.length;
     }
   }
 

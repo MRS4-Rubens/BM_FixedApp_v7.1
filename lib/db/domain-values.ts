@@ -91,8 +91,8 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /**
  * notifications.email_state. 'skipped' = no e-mail wanted (switched off, digest off, or no address);
- * 'pending' = waiting to be sent; 'sending' = claimed by a sender (a stale claim is re-taken);
- * 'sent' = delivered to the e-mail provider; 'failed' = gave up after the retry limit.
+ * 'pending' = waiting to be sent; 'sending' = claimed when email_claimed_at is set or dispatch started when it is null;
+ * 'sent' = accepted by the e-mail provider; 'failed' = expired, exhausted, or delivery could not be confirmed.
  */
 export const NOTIFICATION_EMAIL_STATES = ['skipped', 'pending', 'sending', 'sent', 'failed'] as const;
 export type NotificationEmailState = (typeof NOTIFICATION_EMAIL_STATES)[number];

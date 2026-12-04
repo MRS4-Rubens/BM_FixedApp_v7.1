@@ -15,6 +15,7 @@ import * as schema from '@/lib/db/schema';
 const state = vi.hoisted(() => ({
   db: undefined as unknown,
   userId: '',
+  providerFetch: undefined as typeof fetch | undefined,
 }));
 
 vi.mock('@/lib/db/client', () => ({
@@ -54,11 +55,15 @@ vi.mock('@/lib/rate-limit/upstash', () => ({
   getClientIp: () => '127.0.0.1',
 }));
 vi.mock('@/lib/actions/_shared/logger', () => ({ logError: () => undefined, logWarn: () => undefined }));
-vi.mock('@/lib/email/mailer', () => ({
-  getMailer: () => {
-    throw new Error('tests inject their own sender');
-  },
-}));
+vi.mock('@/lib/email/mailer', async (importOriginal) => {
+  const { createBrevoMailer } = await importOriginal<typeof import('@/lib/email/mailer')>();
+  return {
+    getMailer: () => {
+      if (!state.providerFetch) throw new Error('test must inject a sender or fake fetch');
+      return createBrevoMailer('dummy-key', state.providerFetch);
+    },
+  };
+});
 vi.mock('@/lib/env', () => ({
   getAppEnv: () => ({ NEXT_PUBLIC_APP_URL: 'https://test.app' }),
   getEmailEnv: () => ({ EMAIL_FROM: 'noreply@test.app' }),
@@ -135,6 +140,7 @@ describe('Feature C: notifications (PGlite)', () => {
   beforeEach(async () => {
     sent = [];
     failSends = false;
+    state.providerFetch = undefined;
     // Isolation: financial records cannot be deleted (immutability guards), so earlier tests' businesses are parked
     // as suspended (the daily job skips them) and their notifications removed; each test asserts on its own business.
     await pg.exec(`
@@ -664,6 +670,88 @@ describe('Feature C: notifications (PGlite)', () => {
     const result = await deliverNotificationEmails({ send: sender });
     expect(result.skipped).toBe(1);
     expect(sent).toEqual([]);
+  });
+
+  it('does not re-send an accepted digest after a lost provider response, even when the digest changes', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-09', 2, 200) });
+    const provider = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError('Response lost after fake provider accepted the email'))
+      .mockResolvedValueOnce(Response.json({ messageId: 'second-digest' }, { status: 201 }));
+    state.providerFetch = provider;
+
+    expect(await deliverNotificationEmails()).toMatchObject({ failed: 2, emails: 1 });
+    expect((await rows(biz)).map((row) => row.email_state)).toEqual(['failed', 'failed']);
+
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-10', 3, 300) });
+    expect(await deliverNotificationEmails()).toMatchObject({ sent: 1, emails: 1 });
+    const newBody = JSON.parse(String(provider.mock.calls[1]?.[1]?.body)) as { subject: string; textContent: string };
+    expect(newBody.subject).toContain('1 thing needs');
+    expect(newBody.textContent).toContain('3 invoices became overdue today');
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it('reclaims an abandoned pre-dispatch claim and retries a definite provider rejection', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+    await pg.query(`UPDATE notifications SET email_state = 'sending', email_attempts = 1,
+      email_claimed_at = now() - interval '20 minutes' WHERE business_id = $1`, [biz]);
+    const provider = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: 'too_many_requests' }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ messageId: 'accepted' }, { status: 201 }));
+    state.providerFetch = provider;
+
+    expect(await deliverNotificationEmails()).toMatchObject({ failed: 1, emails: 1 });
+    expect((await rows(biz))[0]).toMatchObject({ email_state: 'pending', email_attempts: 2 });
+    expect(await deliverNotificationEmails()).toMatchObject({ sent: 1, emails: 1 });
+    expect((await rows(biz))[0]).toMatchObject({ email_state: 'sent', email_attempts: 3 });
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a dispatched email out of the retry queue if the database cannot save its acceptance', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+    await pg.exec(`
+      CREATE FUNCTION reject_email_acceptance() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'fake database write failure'; END; $$;
+      CREATE TRIGGER reject_email_acceptance BEFORE UPDATE ON notifications FOR EACH ROW
+      WHEN (NEW.email_state = 'sent') EXECUTE FUNCTION reject_email_acceptance();
+    `);
+    const send = vi.fn(async () => true);
+    try {
+      await expect(deliverNotificationEmails({ send })).rejects.toThrow();
+    } finally {
+      await pg.exec('DROP TRIGGER reject_email_acceptance ON notifications; DROP FUNCTION reject_email_acceptance();');
+    }
+    expect((await rows(biz))[0]).toMatchObject({ email_state: 'sending', email_attempts: 1 });
+    expect(await deliverNotificationEmails({ send })).toMatchObject({ claimed: 0, emails: 0 });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send part of a digest when its worker loses ownership of one row', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-09', 2, 200) });
+    const [first] = await rows(biz);
+    if (!first) throw new Error('missing digest row');
+    const query = pg.query.bind(pg);
+    vi.spyOn(pg, 'query').mockImplementationOnce(async <T>(...args: Parameters<PGlite['query']>) => {
+      const claimed = await query<T>(...args);
+      await query('UPDATE notifications SET email_attempts = email_attempts + 1 WHERE id = $1', [first.id]);
+      return claimed;
+    });
+
+    const send = vi.fn(async () => true);
+    expect(await deliverNotificationEmails({ send })).toMatchObject({ claimed: 2, emails: 0 });
+    expect(send).not.toHaveBeenCalled();
+    const { rows: active } = await pg.query(`SELECT id FROM notifications WHERE business_id = $1
+      AND email_state = 'sending' AND email_claimed_at IS NOT NULL`, [biz]);
+    expect(active).toHaveLength(2);
   });
 
   it('actions only ever see and change the signed-in person\'s own items and choices', async () => {
