@@ -243,6 +243,27 @@ describe('AUTH-002: Provisioning & Self-Healing Integration Tests (PGlite)', () 
       expect(second.id).not.toBe(first.id);
     });
 
+    it('repairs only the signed-in profile and preserves a stored email on later lookups', async () => {
+      const signedInProfile = await ensureAppUser({ authUserId: 'auth_session_repair' });
+      const otherProfile = await ensureAppUser({ authUserId: 'auth_session_other' });
+      const sessionUser = { id: signedInProfile.auth_user_id, email: 'repair@example.com' };
+      state.session = { data: { user: sessionUser } };
+
+      const repaired = await getCurrentAppUser();
+      expect(repaired.id).toBe(signedInProfile.id);
+      expect(repaired.email).toBe('repair@example.com');
+
+      sessionUser.email = 'changed@example.com';
+      expect((await getCurrentAppUser()).email).toBe('repair@example.com');
+
+      const { rows } = await pg.query<{ id: string; email: string | null }>('SELECT id, email FROM users');
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(expect.arrayContaining([
+        { id: signedInProfile.id, email: 'repair@example.com' },
+        { id: otherProfile.id, email: null },
+      ]));
+    });
+
     it('uses fast path when row exists and does not attempt insert', async () => {
       state.session = {
         data: {

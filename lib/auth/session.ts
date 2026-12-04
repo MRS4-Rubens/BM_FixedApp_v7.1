@@ -19,7 +19,8 @@ export async function requireSession(): Promise<SessionData> {
 /**
  * PERF-004: request-scoped (render pass) app user lookup. In Server Actions and Route Handlers,
  * cache() is a pass-through so mutations followed by re-reads always see fresh state.
- * Self-healing: a valid session always yields an app user. Hot path = one SELECT; the row is (re)created only when missing.
+ * A normal lookup uses one SELECT. An authenticated lookup can also create a missing
+ * local profile or fill a null email from the session, including during a render.
  */
 export const getCurrentAppUser = cache(async (): Promise<AppUser> => {
   const sessionData = await requireSession();
