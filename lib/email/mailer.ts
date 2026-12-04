@@ -141,7 +141,12 @@ export function createBrevoMailer(apiKey: string, fetchImpl: typeof fetch = fetc
   return {
     emails: {
       async send(message: MailMessage): Promise<MailSendResult> {
-        const built = await buildBody(message);
+        let built: BuildOutcome;
+        try {
+          built = await buildBody(message);
+        } catch {
+          return failure('message_preparation_failed', 'The e-mail could not be prepared.');
+        }
         if (!built.ok) return failure(built.error.name, built.error.message);
         let response: Response;
         try {

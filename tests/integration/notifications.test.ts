@@ -711,6 +711,21 @@ describe('Feature C: notifications (PGlite)', () => {
     expect(provider).toHaveBeenCalledTimes(2);
   });
 
+  it('can retry after local email setup fails before reaching the provider', async () => {
+    const biz = await createBusiness();
+    await createUser(biz, 'owner');
+    await notify(db, { businessId: biz, draft: invoicesOverdueDraft('2026-12-08', 1, 100) });
+
+    // The mocked getMailer throws until this test supplies a configured provider.
+    expect(await deliverNotificationEmails()).toMatchObject({ failed: 1 });
+    expect((await rows(biz))[0]).toMatchObject({ email_state: 'pending', email_attempts: 1 });
+
+    const provider = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ messageId: 'accepted' }, { status: 201 }));
+    state.providerFetch = provider;
+    expect(await deliverNotificationEmails()).toMatchObject({ sent: 1 });
+    expect(provider).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a dispatched email out of the retry queue if the database cannot save its acceptance', async () => {
     const biz = await createBusiness();
     await createUser(biz, 'owner');

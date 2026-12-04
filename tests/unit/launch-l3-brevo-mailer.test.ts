@@ -61,6 +61,19 @@ describe('createBrevoMailer', () => {
     expect(String(body.textContent)).toContain('Your daily update & more');
   });
 
+  it('reports a render failure before contacting the provider', async () => {
+    const fetchMock = okFetch();
+    function BrokenTemplate(): never {
+      throw new Error('Fixture renderer failed');
+    }
+    const result = await createBrevoMailer('k', fetchMock).emails.send({
+      from: 'a@b.co', to: 'c@d.co', subject: 'S', react: React.createElement(BrokenTemplate),
+    });
+    expect(result.error?.name).toBe('message_preparation_failed');
+    expect(result.error?.deliveryUncertain).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends reply-to, base64 attachments, and only X- custom headers', async () => {
     const fetchMock = okFetch();
     await createBrevoMailer('k', fetchMock).emails.send({

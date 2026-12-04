@@ -2,7 +2,7 @@ import * as React from 'react';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
 import { businesses, users } from '@/lib/db/schema';
-import { getMailer } from '@/lib/email/mailer';
+import { getMailer, type Mailer, type MailMessage } from '@/lib/email/mailer';
 import { getAppEnv } from '@/lib/env';
 import { appSender, supportReplyTo } from '@/lib/email/addresses';
 import { NotificationEmail, type NotificationEmailItem } from '@/lib/email/templates/notification-email';
@@ -84,23 +84,25 @@ function asClaimedRow(value: unknown): ClaimedRow | null {
 }
 
 const defaultSender: EmailSender = async (email) => {
+  let mailer: Mailer;
+  let message: MailMessage;
   try {
-    const result = await getMailer().emails.send({
+    mailer = getMailer();
+    message = {
       from: appSender('alerts'),
       to: [email.to],
       replyTo: supportReplyTo(),
       subject: email.subject,
       react: email.react,
-    });
-    if (result.error) {
-      logError('notification-email', toLoggableError(result.error), {});
-      return result.error.deliveryUncertain ? 'uncertain' : false;
-    }
-    return true;
+    };
   } catch (error: unknown) {
-    logError('notification-email', error, {});
-    return 'uncertain';
+    logError('notification-email', error, { reason: 'sender setup' });
+    return false;
   }
+  const result = await mailer.emails.send(message);
+  if (!result.error) return true;
+  logError('notification-email', toLoggableError(result.error), {});
+  return result.error.deliveryUncertain ? 'uncertain' : false;
 };
 
 function claimKeys(rows: readonly ClaimedRow[]) {
