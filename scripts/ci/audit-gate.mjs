@@ -61,6 +61,7 @@ function main() {
 
   // 2. Read or run audit
   let auditJson;
+  let auditStatus;
   if (inputFile) {
     const inputPath = path.resolve(process.cwd(), inputFile);
     if (!fs.existsSync(inputPath)) {
@@ -76,7 +77,8 @@ function main() {
     }
   } else {
     const isWin = process.platform === 'win32';
-    const auditProc = spawnSync(isWin ? 'pnpm.cmd' : 'pnpm', ['audit', '--prod', '--json'], {
+    // Include info rows: pnpm's default audit level filters rows but leaves their counts in metadata.
+    const auditProc = spawnSync(isWin ? 'pnpm.cmd' : 'pnpm', ['audit', '--prod', '--json', '--audit-level=info'], {
       shell: isWin,
       maxBuffer: 64 * 1024 * 1024,
       encoding: 'utf8',
@@ -86,6 +88,11 @@ function main() {
       console.error(`Audit gate error: failed to spawn pnpm: ${auditProc.error.message}`);
       process.exit(2);
     }
+    if (auditProc.signal || (auditProc.status !== 0 && auditProc.status !== 1)) {
+      console.error(`Audit gate error: pnpm audit ended unexpectedly (${auditProc.signal ?? auditProc.status}).`);
+      process.exit(2);
+    }
+    auditStatus = auditProc.status;
 
     try {
       auditJson = JSON.parse(auditProc.stdout || '');
@@ -110,6 +117,10 @@ function main() {
   // 4. Evaluate audit
   const result = evaluateAudit(auditJson, allowlist, today);
   const { blocking, allowed, expired, stale, counts } = result;
+  if (auditStatus !== undefined && auditStatus !== (counts.total > 0 ? 1 : 0)) {
+    console.error('Audit gate error: pnpm audit exit status is inconsistent with its advisory rows.');
+    process.exit(2);
+  }
 
   // Print warnings for expired entries
   for (const exp of expired) {
@@ -124,9 +135,9 @@ function main() {
   // Summary header & severity counts
   console.log('\n================ Dependency Audit Summary ================');
   console.log(
-    `Counts by severity: critical=${counts.critical}, high=${counts.high}, moderate=${counts.moderate}, low=${counts.low} (total=${counts.total})`
+    `Counts by severity: critical=${counts.critical}, high=${counts.high}, moderate=${counts.moderate}, low=${counts.low}, info=${counts.info} (total=${counts.total})`
   );
-  console.log(`${counts.moderate + counts.low} moderate/low advisories (not blocking)\n`);
+  console.log(`${counts.moderate + counts.low + counts.info} moderate/low/info advisories (not blocking)\n`);
 
   if (allowed.length > 0) {
     console.log(`ALLOWED advisories (${allowed.length}):`);

@@ -54,6 +54,7 @@ export interface EvaluatedAdvisory extends RawAdvisory {
 }
 
 export interface AuditCounts {
+  info: number;
   low: number;
   moderate: number;
   high: number;
@@ -78,5 +79,5 @@ export function evaluateAudit(
 ): AuditEvaluationResult;
 
 
-/** Throws unless the value is a real pnpm audit report (fails closed on error JSON / empty output). */
+/** Throws unless the pnpm report contains valid advisory rows and matching severity counts. */
 export function assertAuditReport(auditJson: unknown): true;
