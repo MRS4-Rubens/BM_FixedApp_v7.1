@@ -181,8 +181,8 @@ describe('SVC-04: archival lease renewal and the busy render queue', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const id = await pendingInvoice();
-      const [claim] = await claimBatch(state.db as never, 'invoice', 1);
-      expect(claim?.id).toBe(id);
+      const claim = await claimDocumentById(state.db as never, 'invoice', id);
+      if (!claim) throw new Error('Expected a claim for the lease timeout fixture');
       const claims = await import('@/lib/storage/archival-claims');
       const hang = vi.spyOn(claims, 'refreshClaim').mockReturnValue(new Promise<boolean>(() => undefined));
       let rendered = false;
@@ -193,7 +193,7 @@ describe('SVC-04: archival lease renewal and the busy render queue', () => {
         rendered = true;
         return Buffer.from('%PDF-1.7');
       };
-      const result = await archiveClaimedDocument('invoice', claim!);
+      const result = await archiveClaimedDocument('invoice', claim);
       expect(hang).toHaveBeenCalled();
       expect(rendered).toBe(true);
       expect(result.success).toBe(true);
