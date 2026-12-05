@@ -180,7 +180,7 @@ Each IP-limited operation uses a shared fallback bucket when visitor IP is unkno
 ### 6. Public Asset Limiting (`/api/business/[id]/logo`)
 The public logo image route is protected by `publicAssetLimiter`:
 - **Ceiling**: 300 requests per 60 seconds per IP.
-- **Policy**: `fail-open`, skipped on `'unknown'` IP.
+- **Policy**: Requests with an unknown visitor IP use the shared `logo:unknown` bucket. The limiter fails open if Redis is unavailable.
 - **Headers**: 429 and 503 responses carry `Retry-After: <seconds>` and `Cache-Control: no-store` to prevent caching of rejection responses.
 
 ### 7. How to Add a New Limiter
