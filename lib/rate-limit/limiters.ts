@@ -20,7 +20,7 @@ export const defaultActionLimiter: RateLimiter = lazyLimiter(
     }),
 );
 
-/** Per-IP ceiling for unauthenticated, cheap public GET endpoints (logo image). */
+/** Per-IP ceiling for public logo requests, with one shared bucket for unverified IPs. */
 export const publicAssetLimiter: RateLimiter = lazyLimiter(
   () =>
     new Ratelimit({

@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   ensureAppUserMock: vi.fn(),
   forwarded: vi.fn(),
   clientIp: '127.0.0.1',
+  ipPolicy: null as 'render-public' | 'untrusted' | null,
 }));
 
 function makeControllableLimiter(limit: number) {
@@ -37,21 +38,24 @@ function makeControllableLimiter(limit: number) {
   };
 }
 
-vi.mock('@/lib/rate-limit/upstash', () => ({
-  loginIpLimiter: makeControllableLimiter(30),
-  loginEmailLimiter: makeControllableLimiter(10),
-  signupIpLimiter: makeControllableLimiter(3),
-  recoveryIpLimiter: makeControllableLimiter(10),
-  recoveryEmailLimiter: makeControllableLimiter(3),
-  getClientIp: () => state.clientIp,
-  checkRateLimit: async (limiter: { limit: (id: string) => Promise<{ success: boolean; reset: number }> }, id: string) => {
-    const res = await limiter.limit(id);
-    return {
-      allowed: res.success,
-      retryAfterSeconds: Math.max(1, Math.ceil((res.reset - Date.now()) / 1000)),
-    };
-  },
-}));
+vi.mock('@/lib/rate-limit/upstash', async () => {
+  const { getClientIp } = await import('@/lib/rate-limit/client-ip');
+  return {
+    loginIpLimiter: makeControllableLimiter(30),
+    loginEmailLimiter: makeControllableLimiter(10),
+    signupIpLimiter: makeControllableLimiter(3),
+    recoveryIpLimiter: makeControllableLimiter(10),
+    recoveryEmailLimiter: makeControllableLimiter(3),
+    getClientIp: (headers: Headers) => state.ipPolicy ? getClientIp(headers, state.ipPolicy) : state.clientIp,
+    checkRateLimit: async (limiter: { limit: (id: string) => Promise<{ success: boolean; reset: number }> }, id: string) => {
+      const res = await limiter.limit(id);
+      return {
+        allowed: res.success,
+        retryAfterSeconds: Math.max(1, Math.ceil((res.reset - Date.now()) / 1000)),
+      };
+    },
+  };
+});
 
 vi.mock('@/lib/auth/server', () => ({
   auth: {
@@ -104,6 +108,7 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
     state.redisOutage = false;
     state.counts.clear();
     state.clientIp = '127.0.0.1';
+    state.ipPolicy = null;
     state.signInResponse = { data: { user: { id: 'usr_123', name: 'User', email: 'user@example.com' } }, error: null };
     state.signUpResponse = { data: { user: { id: 'usr_456', name: 'User 2', email: 'user2@example.com' }, token: 'tok_abc' }, error: null };
     state.signInThrows = null;
@@ -112,6 +117,58 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
 
   describe('Route Boundary Guard (/api/auth/[...path])', () => {
     const maxBodyBytes = 16 * 1024;
+
+    function postLogin(email: string, requestHeaders: Record<string, string> = {}) {
+      const request = new Request('https://ci.example.invalid/api/auth/sign-in/email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...requestHeaders },
+        body: JSON.stringify({ email }),
+      });
+      return POST(request, { params: Promise.resolve({ path: ['sign-in', 'email'] }) });
+    }
+
+    it('allows two accounts on one verified IP and keeps their email limits separate', async () => {
+      state.ipPolicy = 'render-public';
+      const sharedIp = '203.0.113.10';
+      const owner = 'owner@example.invalid';
+      const staff = 'staff@example.invalid';
+      const ownerBucket = 'login:email:' + hashEmailForRateLimit(owner);
+      const staffBucket = 'login:email:' + hashEmailForRateLimit(staff);
+      const ipBucket = 'login:ip:' + sharedIp;
+
+      expect((await postLogin(owner, {
+        'cf-connecting-ip': sharedIp, 'x-forwarded-for': '192.0.2.1',
+      })).status).toBe(200);
+      expect((await postLogin(staff, {
+        'cf-connecting-ip': sharedIp, 'x-forwarded-for': '192.0.2.2',
+      })).status).toBe(200);
+      expect([...state.counts]).toEqual([[ipBucket, 2], [ownerBucket, 1], [staffBucket, 1]]);
+
+      state.counts.set(ownerBucket, 10);
+      expect((await postLogin(owner, { 'cf-connecting-ip': sharedIp })).status).toBe(429);
+      expect((await postLogin(staff, { 'cf-connecting-ip': sharedIp })).status).toBe(200);
+
+      state.counts.set(ipBucket, 30);
+      expect((await postLogin(staff, {
+        'cf-connecting-ip': sharedIp, 'x-forwarded-for': '198.51.100.9',
+      })).status).toBe(429);
+      expect(state.forwarded).toHaveBeenCalledTimes(3);
+      expect(state.counts.get(ipBucket)).toBe(31);
+    });
+
+    it('uses the same fallback bucket when unverified header values change', async () => {
+      state.ipPolicy = 'untrusted';
+      const bucket = 'login:ip:unknown';
+      state.counts.set(bucket, 29);
+      expect((await postLogin('owner@example.invalid', {
+        'cf-connecting-ip': '203.0.113.10', 'x-forwarded-for': '192.0.2.1',
+      })).status).toBe(200);
+      expect((await postLogin('staff@example.invalid', {
+        'cf-connecting-ip': '203.0.113.11', 'x-forwarded-for': '192.0.2.2',
+      })).status).toBe(429);
+      expect(state.counts.get(bucket)).toBe(31);
+      expect(state.forwarded).toHaveBeenCalledOnce();
+    });
 
     function postStream(
       path: string[],
