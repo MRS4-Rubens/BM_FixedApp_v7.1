@@ -4,6 +4,12 @@ import { buildSecurityHeaderRules } from "./config/security-headers.mjs";
 /** @type {import('next').NextConfig} */
 // LAUNCH-L2: Render sets the Sentry release commit at build time.
 const releaseName = process.env.RENDER_GIT_COMMIT ?? '';
+const loginChallengeEnabled = Boolean(process.env.NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY?.trim());
+
+if (process.env.RENDER === 'true' &&
+    (!loginChallengeEnabled || !process.env.LOGIN_TURNSTILE_SECRET_KEY?.trim())) {
+  throw new Error('Render sign-in requires NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY and LOGIN_TURNSTILE_SECRET_KEY.');
+}
 
 const nextConfig = {
   // Inlined into browser code so client-side Sentry events carry the same release as the server.
@@ -27,6 +33,7 @@ const nextConfig = {
       isProduction: process.env.NODE_ENV === 'production',
       sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
       storageEndpoint: process.env.IDRIVE_E2_ENDPOINT,
+      loginChallengeEnabled,
     });
   },
 };

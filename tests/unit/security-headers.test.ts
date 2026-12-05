@@ -11,6 +11,14 @@ const MOCK_DSN = 'https://abc123def456@o999999.ingest.sentry.io/1234567';
 const MOCK_STORAGE = 'https://s3.ap-northeast-1.idrivee2.com';
 
 describe('Security Headers & CSP (SEC-001)', () => {
+  it('allows only the Turnstile origin for challenge scripts and frames when configured', () => {
+    const origin = 'https://challenges.cloudflare.com';
+    const defaultPolicy = buildAppCspPolicy({ isProduction: true });
+    const challengePolicy = buildAppCspPolicy({ isProduction: true, loginChallengeEnabled: true });
+    expect(defaultPolicy).not.toContain(origin);
+    expect(challengePolicy).toContain(`script-src 'self' 'unsafe-inline' ${origin};`);
+    expect(challengePolicy).toContain(`frame-src ${origin};`);
+  });
   it('(1) sets global headers and disables referrers and caching for reset and invite routes', () => {
     const rules = buildSecurityHeaderRules({
       isProduction: true,

@@ -4,7 +4,7 @@
  * are simulated deterministically via mock rate-limiter state.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   redisOutage: false,
@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   signInThrows: null as unknown,
   ensureAppUserMock: vi.fn(),
   forwarded: vi.fn(),
+  consumeChallenge: vi.fn(),
   clientIp: '127.0.0.1',
   ipPolicy: null as 'render-public' | 'untrusted' | null,
 }));
@@ -46,6 +47,7 @@ vi.mock('@/lib/rate-limit/upstash', async () => {
     signupIpLimiter: makeControllableLimiter(3),
     recoveryIpLimiter: makeControllableLimiter(10),
     recoveryEmailLimiter: makeControllableLimiter(3),
+    getRedis: () => ({ set: state.consumeChallenge }),
     getClientIp: (headers: Headers) => state.ipPolicy ? getClientIp(headers, state.ipPolicy) : state.clientIp,
     checkRateLimit: async (limiter: { limit: (id: string) => Promise<{ success: boolean; reset: number }> }, id: string) => {
       const res = await limiter.limit(id);
@@ -113,6 +115,123 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
     state.signUpResponse = { data: { user: { id: 'usr_456', name: 'User 2', email: 'user2@example.com' }, token: 'tok_abc' }, error: null };
     state.signInThrows = null;
     state.ensureAppUserMock.mockResolvedValue({ id: 'local_usr_1' });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  describe('Turnstile email sign-in without IP trust', () => {
+    const apiContext = { params: Promise.resolve({ path: ['sign-in', 'email'] }) };
+    const owner = 'owner@example.invalid';
+    const staff = 'staff@example.invalid';
+    const dummyPassword = 'dummy-test-password';
+    const verified = { success: true, hostname: 'ci.example.invalid', action: 'login' };
+
+    function configureChallenge() {
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://ci.example.invalid');
+      vi.stubEnv('NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY', 'dummy-public-key');
+      vi.stubEnv('LOGIN_TURNSTILE_SECRET_KEY', 'dummy-private-key');
+      state.ipPolicy = 'untrusted';
+      const consumed = new Set<string>();
+      state.consumeChallenge.mockImplementation(async (key: string) => {
+        if (consumed.has(key)) return null;
+        consumed.add(key);
+        return 'OK';
+      });
+      const verify = vi.fn(async (_url: string, _init: RequestInit) => Response.json(verified));
+      vi.stubGlobal('fetch', verify);
+      return verify;
+    }
+
+    function apiLogin(email: string, token?: string) {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      if (token) headers.set('x-login-challenge', token);
+      const request = new Request('https://ci.example.invalid/api/auth/sign-in/email', {
+        method: 'POST', headers, body: JSON.stringify({ email, password: dummyPassword }),
+      });
+      return POST(request, apiContext);
+    }
+
+    function actionLogin(email: string, token?: string) {
+      const form = new FormData();
+      form.set('email', email);
+      form.set('password', dummyPassword);
+      if (token) form.set('loginChallenge', token);
+      return loginAction(null, form);
+    }
+
+    it('gates both paths before charging another account and allows independent verified sign-ins', async () => {
+      const verify = configureChallenge();
+      expect((await apiLogin(owner)).status).toBe(403);
+      expect(await actionLogin(staff)).toEqual({ error: 'Complete the security check and try signing in again.' });
+      expect(verify).not.toHaveBeenCalled();
+      expect(state.counts.size).toBe(0);
+      expect(state.forwarded).not.toHaveBeenCalled();
+      expect(auth.signIn.email).not.toHaveBeenCalled();
+
+      expect((await apiLogin(owner, 'dummy-owner-token')).status).toBe(200);
+      await expect(actionLogin(staff, 'dummy-staff-token')).rejects.toThrow('NEXT_REDIRECT:/dashboard');
+      expect(state.counts.get('login:email:' + hashEmailForRateLimit(owner))).toBe(1);
+      expect(state.counts.get('login:email:' + hashEmailForRateLimit(staff))).toBe(1);
+      expect(state.counts.has('login:ip:unknown')).toBe(false);
+      expect(state.forwarded.mock.calls[0]?.[0].headers.get('x-login-challenge')).toBeNull();
+
+      const [url, init] = verify.mock.calls[0]!;
+      expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+      expect([...new URLSearchParams(String(init.body))]).toEqual([
+        ['secret', 'dummy-private-key'], ['response', 'dummy-owner-token'],
+      ]);
+    });
+
+    it('consumes a token only once across concurrent requests on both entry points', async () => {
+      configureChallenge();
+      const results = await Promise.allSettled([
+        apiLogin(owner, 'duplicate-token'),
+        actionLogin(staff, 'duplicate-token'),
+      ]);
+      expect(results).toHaveLength(2);
+      expect(state.consumeChallenge).toHaveBeenCalledTimes(2);
+      const [key, , options] = state.consumeChallenge.mock.calls[0]!;
+      expect(key).toMatch(/^auth:login-challenge:[a-f0-9]{64}$/);
+      expect(options).toEqual({ nx: true, ex: 300 });
+      expect(state.consumeChallenge.mock.calls[1]?.[0]).toBe(key);
+      expect(state.forwarded.mock.calls.length + vi.mocked(auth.signIn.email).mock.calls.length).toBe(1);
+    });
+
+    it.each([
+      { success: false, 'error-codes': ['timeout-or-duplicate'] },
+      { ...verified, action: 'signup' },
+      { ...verified, hostname: 'other.example.invalid' },
+    ])('rejects invalid provider responses without reaching auth', async (answer) => {
+      configureChallenge().mockResolvedValueOnce(Response.json(answer));
+      expect((await apiLogin(owner, 'dummy-invalid-token')).status).toBe(403);
+      expect(state.consumeChallenge).not.toHaveBeenCalled();
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the verifier or replay store is unavailable', async () => {
+      configureChallenge().mockRejectedValueOnce(new Error('Mock verifier unavailable'));
+      expect((await apiLogin(owner, 'dummy-outage-token')).status).toBe(503);
+      state.consumeChallenge.mockRejectedValueOnce(new Error('Mock Redis unavailable'));
+      expect((await apiLogin(owner, 'dummy-valid-token')).status).toBe(503);
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it('requires configured keys on Render before either sign-in path can proceed', async () => {
+      const verify = configureChallenge();
+      vi.stubEnv('RENDER', 'true');
+      vi.stubEnv('NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY', undefined);
+      vi.stubEnv('LOGIN_TURNSTILE_SECRET_KEY', undefined);
+      expect((await apiLogin(owner, 'dummy-token')).status).toBe(503);
+      expect(await actionLogin(staff, 'dummy-token')).toEqual({
+        error: 'The sign-in security check is temporarily unavailable. Please try again shortly.',
+      });
+      expect(verify).not.toHaveBeenCalled();
+      expect(state.forwarded).not.toHaveBeenCalled();
+      expect(auth.signIn.email).not.toHaveBeenCalled();
+    });
   });
 
   describe('Route Boundary Guard (/api/auth/[...path])', () => {

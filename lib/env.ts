@@ -399,6 +399,13 @@ const rateLimitEnv: EnvGroup<RateLimitEnv> = defineGroup('rateLimit', parseRateL
 export function getAppEnv(): AppEnv { return appEnv.get(); }
 export function getDatabaseEnv(): DatabaseEnv { return databaseEnv.get(); }
 export function getAuthEnv(): AuthEnv { return authEnv.get(); }
+
+/** Require a complete challenge configuration on Render and in opted-in test deployments. */
+export function getLoginChallengeEnv(source: EnvSource = process.env) {
+  const siteKey = source.NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY?.trim();
+  const secretKey = source.LOGIN_TURNSTILE_SECRET_KEY?.trim();
+  return { required: source.RENDER === 'true' || !!siteKey || !!secretKey, siteKey, secretKey };
+}
 export function getCronEnv(): CronEnv { return cronEnv.get(); }
 export function getAdminEnv(): AdminEnv { return adminEnv.get(); }
 export function getContactEnv(): ContactEnv { return contactEnv.get(); }

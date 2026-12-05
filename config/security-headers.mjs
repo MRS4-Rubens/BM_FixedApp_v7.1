@@ -12,7 +12,7 @@ const PERMISSIONS_POLICY_VALUE = 'camera=(), microphone=(), geolocation=()';
 
 /** @typedef {{ key: string, value: string }} HeaderEntry */
 /** @typedef {{ source: string, headers: HeaderEntry[] }} HeaderRule */
-/** @typedef {{ isProduction: boolean, sentryDsn?: string | undefined, storageEndpoint?: string | undefined }} SecurityHeaderOptions */
+/** @typedef {{ isProduction: boolean, sentryDsn?: string | undefined, storageEndpoint?: string | undefined, loginChallengeEnabled?: boolean }} SecurityHeaderOptions */
 /** @typedef {{ publicKey: string, origin: string, pathPrefix: string, projectId: string }} ParsedSentryDsn */
 
 /**
@@ -71,10 +71,11 @@ function buildEnforcedCspBaseline() {
 export function buildAppCspPolicy(options) {
   const sentry = parseSentryDsn(options.sentryDsn);
   const storageOrigins = parseStorageOrigins(options.storageEndpoint);
+  const challengeOrigins = options.loginChallengeEnabled ? ['https://challenges.cloudflare.com'] : [];
   /** @type {(readonly [string, readonly string[]])[]} */
   const directives = [
     ['default-src', ["'self'"]],
-    ['script-src', ["'self'", "'unsafe-inline'", ...(options.isProduction ? [] : ["'unsafe-eval'"])]],
+    ['script-src', ["'self'", "'unsafe-inline'", ...(options.isProduction ? [] : ["'unsafe-eval'"]), ...challengeOrigins]],
     // fonts.googleapis.com: inline @import in invoice templates 1-4 (tracked debt: self-host Lora).
     ['style-src', ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com']],
     ['font-src', ["'self'", 'data:', 'https://fonts.gstatic.com']],
@@ -85,7 +86,7 @@ export function buildAppCspPolicy(options) {
       ...(options.isProduction ? [] : ['ws://localhost:*', 'ws://127.0.0.1:*', 'http://localhost:*'])]],
     ['worker-src', ["'self'", 'blob:']],
     ['manifest-src', ["'self'"]],
-    ['frame-src', ["'none'"]],
+    ['frame-src', challengeOrigins.length ? challengeOrigins : ["'none'"]],
     ['object-src', ["'none'"]],
     ['base-uri', ["'self'"]],
     ['form-action', ["'self'"]],
