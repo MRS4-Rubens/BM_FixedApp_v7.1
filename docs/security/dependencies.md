@@ -57,9 +57,11 @@ When evaluating a new release of `@neondatabase/auth`:
 ## 3. Transitive Dependency Overrides (`pnpm-workspace.yaml`)
 
 ### Policy: Never Cross a Major in Overrides
-Overrides in `pnpm-workspace.yaml` are strictly reserved for enforcing **same-major security floors** for transitive dependencies with published vulnerability fixes. 
-- Overrides must **never** specify a different major version, as transitive major bumps risk breaking runtime contracts of parent packages.
+Use **same-major security floors** in `pnpm-workspace.yaml` for transitive dependencies with published vulnerability fixes.
+- Avoid cross-major overrides because they can break the parent package. If a maintained parent release can remove the vulnerable dependency, upgrade the parent.
 - All overrides must include an explicit in-line or documentation reference explaining their security justification.
+
+**ExcelJS 4.4.0 exception for GHSA-c6wh-w8c3-cv3g.** This ExcelJS release brings in `glob@7` through both its ZIP writer and reader. Keep the existing writer and pin `glob@14.0.6` for the two `archiver-utils` versions that call `glob.sync`. Upgrade only ExcelJS's copy of `unzipper` to `0.12.5`, which retains `Parse({forceStream})` and removes the old `fstream` and `rimraf` chain. Revisit these overrides when an ExcelJS update ships compatible dependencies, and rerun the workbook import and export tests before removing them.
 
 ### Current Overrides Table
 

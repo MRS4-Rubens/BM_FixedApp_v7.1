@@ -5,7 +5,7 @@ allowBuilds:
   msw: true
   sharp: true
   unrs-resolver: true
-# SEC-007: same-major security floors for transitive deps. Never cross a major here. See docs/security/dependencies.md.
+# SEC-007: prefer same-major security floors. See docs/security/dependencies.md for the scoped ExcelJS exception.
 overrides:
   'brace-expansion@^1': ^1.1.21
   'brace-expansion@^2': ^2.1.7
@@ -21,10 +21,15 @@ overrides:
   hono: ^4.13.17
   # DEP-05: GHSA-ghv9-86vm-4v8m is fixed in cross-spawn 7.1.0.
   'cross-spawn@^7': ^7.1.0
+  # GHSA-c6wh-w8c3-cv3g: these archiver-utils releases use only the retained glob.sync API.
+  'archiver-utils@2.1.0>glob': 14.0.6
+  'archiver-utils@3.0.4>glob': 14.0.6
+  # The newer unzipper keeps Parse({forceStream}) and drops the fstream -> rimraf -> glob 7 chain.
+  'exceljs@4.4.0>unzipper': 0.12.5
   # Dependabot (2026-11-19): fixed majors for transitive helpers. uuid is used by exceljs (v4 only); the rest are dev/build tools.
   'uuid@<11.1.1': ^11.1.1
   'minimatch@>=7.0.0 <11.0.7': ^11.0.7
-  'glob@>=9.0.0 <14.0.2': ^14.0.2
+  'glob@>=9.0.0 <14.0.6': ^14.0.6
   'esbuild@<0.25.0': ^0.25.0
 patchedDependencies:
   '@neondatabase/auth': patches/@neondatabase__auth.patch
