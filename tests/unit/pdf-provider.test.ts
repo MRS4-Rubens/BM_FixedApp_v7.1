@@ -2,7 +2,6 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   CLOUDFLARE_MIN_INTERVAL_MS,
   renderHtmlToPdfBuffer,
-  PdfRenderError,
 } from '@/lib/pdf/html-to-pdf-provider';
 import { EnvConfigError } from '@/lib/env';
 
@@ -73,34 +72,33 @@ describe('renderHtmlToPdfBuffer (Cloudflare Browser Rendering)', () => {
     });
   });
 
-  it('throws PdfRenderError http with the status, scrubbing PII and never echoing the token', async () => {
-    const fetchImpl: typeof fetch = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 502,
-      headers: new Headers(),
-      text: async () => `Bad Gateway: customer_email=test@example.com gstin=27AAPFU0939F1ZV auth=${TOKEN}`,
-    } as unknown as Response);
+  it('discards the renderer error body and reports only a fixed message and status', async () => {
+    const response = new Response('Dummy invoice details', { status: 502 });
+    const readBody = vi.spyOn(response, 'text');
+    const cancelBody = vi.spyOn(response.body!, 'cancel');
+    const fetchImpl: typeof fetch = vi.fn().mockResolvedValue(response);
 
-    const err = await renderHtmlToPdfBuffer('<html></html>', { fetchImpl, ...unpaced }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(PdfRenderError);
-    if (err instanceof PdfRenderError) {
-      expect(err.kind).toBe('http');
-      expect(err.status).toBe(502);
-      expect(err.message).not.toContain('test@example.com');
-      expect(err.message).not.toContain('27AAPFU0939F1ZV');
-      expect(err.message).not.toContain(TOKEN);
-      expect(err.message).toContain('[redacted]');
-    }
+    await expect(renderHtmlToPdfBuffer('<html></html>', { fetchImpl, ...unpaced })).rejects.toMatchObject({
+      name: 'PdfRenderError',
+      kind: 'http',
+      status: 502,
+      message: 'PDF rendering failed (HTTP 502).',
+    });
+    expect(readBody).not.toHaveBeenCalled();
+    expect(cancelBody).toHaveBeenCalledOnce();
   });
 
   it('on 429 waits for Retry-After, retries once, and succeeds', async () => {
     const sleep = vi.fn(async () => undefined);
+    const busy = new Response('Try again later', { status: 429, headers: { 'retry-after': '7' } });
+    const cancelBody = vi.spyOn(busy.body!, 'cancel').mockRejectedValue(new Error('Stream already closed'));
     const fetchImpl: typeof fetch = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, status: 429, headers: new Headers({ 'retry-after': '7' }), text: async () => 'slow down' } as unknown as Response)
+      .mockResolvedValueOnce(busy)
       .mockResolvedValueOnce(pdfResponse());
     const result = await renderHtmlToPdfBuffer('<html></html>', { fetchImpl, sleep, ...unpaced });
     expect(sleep).toHaveBeenCalledWith(7000);
+    expect(cancelBody).toHaveBeenCalledBefore(sleep);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(result.toString('latin1')).toContain('%PDF-');
   });
