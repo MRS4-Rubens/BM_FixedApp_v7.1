@@ -140,7 +140,9 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
         consumed.add(key);
         return 'OK';
       });
-      const verify = vi.fn(async (_url: string, _init: RequestInit) => Response.json(verified));
+      const verify = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+        async () => Response.json(verified),
+      );
       vi.stubGlobal('fetch', verify);
       return verify;
     }
