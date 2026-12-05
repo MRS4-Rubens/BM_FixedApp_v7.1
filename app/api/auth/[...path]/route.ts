@@ -17,7 +17,7 @@ type PostResult = ReturnType<(typeof handlers)['POST']>;
 
 const MAX_AUTH_BODY_BYTES = 16 * 1024;
 const AUTH_BODY_READ_TIMEOUT_MS = 15_000;
-const LOGIN_CHALLENGE_HEADER = 'x-login-challenge';
+const LOGIN_CHALLENGE_HEADER = 'x-login-challenge-token';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

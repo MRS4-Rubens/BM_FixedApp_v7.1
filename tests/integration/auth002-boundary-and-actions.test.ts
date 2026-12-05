@@ -149,7 +149,7 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
 
     function apiLogin(email: string, token?: string) {
       const headers = new Headers({ 'content-type': 'application/json' });
-      if (token) headers.set('x-login-challenge', token);
+      if (token) headers.set('x-login-challenge-token', token);
       const request = new Request('https://ci.example.invalid/api/auth/sign-in/email', {
         method: 'POST', headers, body: JSON.stringify({ email, password: dummyPassword }),
       });
@@ -160,7 +160,7 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       const form = new FormData();
       form.set('email', email);
       form.set('password', dummyPassword);
-      if (token) form.set('loginChallenge', token);
+      if (token) form.set('loginChallengeToken', token);
       return loginAction(null, form);
     }
 
@@ -178,7 +178,7 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       expect(state.counts.get('login:email:' + hashEmailForRateLimit(owner))).toBe(1);
       expect(state.counts.get('login:email:' + hashEmailForRateLimit(staff))).toBe(1);
       expect(state.counts.has('login:ip:unknown')).toBe(false);
-      expect(state.forwarded.mock.calls[0]?.[0].headers.get('x-login-challenge')).toBeNull();
+      expect(state.forwarded.mock.calls[0]?.[0].headers.get('x-login-challenge-token')).toBeNull();
 
       const [url, init] = verify.mock.calls[0]!;
       expect(url).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');

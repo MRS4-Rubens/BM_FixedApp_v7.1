@@ -68,7 +68,7 @@ export function LoginChallenge({ siteKey, attempt }: { siteKey: string; attempt:
         onError={() => setScriptFailed(true)}
       />
       <div ref={container} aria-label="Sign-in security check" />
-      <input ref={tokenInput} name="loginChallenge" type="hidden" />
+      <input ref={tokenInput} name="loginChallengeToken" type="hidden" />
       {(scriptFailed || widgetFailed) && (
         <p role="status" className="text-sm text-rose-700">
           The sign-in security check could not load. Refresh the page to try again.

@@ -32,7 +32,7 @@ export async function loginAction(
   }
 
   // Unverified attempts must not spend an account's login quota.
-  const challenge = await verifyLoginChallenge(readFormString(formData, 'loginChallenge'));
+  const challenge = await verifyLoginChallenge(readFormString(formData, 'loginChallengeToken'));
   if (challenge !== 'allowed') return { error: loginChallengeMessage(challenge) };
 
   // 2. Enforce login rate limiting (fail-open)
