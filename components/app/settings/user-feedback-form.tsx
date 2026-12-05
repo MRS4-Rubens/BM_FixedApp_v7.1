@@ -27,6 +27,9 @@ import {
   MAX_ATTACHMENT_COUNT,
   MAX_FILE_SIZE_BYTES,
   MAX_TOTAL_SIZE_BYTES,
+  MAX_TOTAL_SIZE_MIB,
+  MAX_FEEDBACK_URL_CHARS,
+  ATTACHMENT_TOTAL_ERROR,
   ALLOWED_MIME_TYPES,
 } from '@/lib/validations/feedback';
 import { sendFeedbackAction } from '@/lib/actions/feedback/send-feedback';
@@ -110,6 +113,7 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
 
   const [attachments, setAttachments] = useState<AttachedFileItem[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isReadingAttachments, setIsReadingAttachments] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -154,7 +158,7 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
         browser: browserName,
         os: osName,
         screenResolution: `${window.screen.width} x ${window.screen.height}`,
-        currentUrl: window.location.href,
+        currentUrl: window.location.href.slice(0, MAX_FEEDBACK_URL_CHARS),
       });
     }, 0);
 
@@ -219,65 +223,62 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
   };
 
   // File handling
-  const handleFilesSelected = async (files: FileList | null) => {
+  const handleFilesSelected = async (files: File[]) => {
+    if (isReadingAttachments || isSubmitting || files.length === 0) return;
     setUploadError(null);
-    if (!files || files.length === 0) return;
 
     if (attachments.length + files.length > MAX_ATTACHMENT_COUNT) {
       setUploadError(`Maximum ${MAX_ATTACHMENT_COUNT} files allowed. Please remove a file first.`);
       return;
     }
 
-    const currentTotalSize = attachments.reduce((sum, f) => sum + f.sizeBytes, 0);
-    const newItems: AttachedFileItem[] = [];
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-
+    for (const file of files) {
       if (!ALLOWED_MIME_TYPES.includes(file.type as (typeof ALLOWED_MIME_TYPES)[number])) {
         setUploadError(`"${file.name}" is not supported. Please upload PNG, JPG, WebP, or PDF.`);
         return;
       }
 
       if (file.size > MAX_FILE_SIZE_BYTES) {
-        setUploadError(`"${file.name}" exceeds the 2.5 MB per-file limit. Please compress it.`);
+        setUploadError(`"${file.name}" exceeds the 2.5 MiB per-file limit. Please compress it.`);
         return;
       }
-
-      if (currentTotalSize + file.size > MAX_TOTAL_SIZE_BYTES) {
-        setUploadError('Combined attachment size exceeds the 10 MB total limit.');
-        return;
-      }
-
-      // Convert to Base64 in memory
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = reader.result as string;
-          // Strip data:*/*;base64, prefix
-          const cleanBase64 = res.split(',')[1] || '';
-          resolve(cleanBase64);
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-
-      const isImage = file.type.startsWith('image/');
-      const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
-
-      newItems.push({
-        id: `${file.name}-${Date.now()}-${Math.random()}`,
-        name: file.name,
-        sizeBytes: file.size,
-        mimeType: file.type,
-        base64,
-        previewUrl,
-      });
     }
 
-    setAttachments((prev) => [...prev, ...newItems]);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+    const currentTotal = attachments.reduce((sum, file) => sum + file.sizeBytes, 0);
+    const selectionTotal = files.reduce((sum, file) => sum + file.size, 0);
+    if (currentTotal + selectionTotal > MAX_TOTAL_SIZE_BYTES) {
+      setUploadError(ATTACHMENT_TOTAL_ERROR);
+      return;
+    }
+
+    setIsReadingAttachments(true);
+    const newItems: AttachedFileItem[] = [];
+    try {
+      for (const file of files) {
+        const base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+          reader.onerror = reject;
+          reader.onabort = reject;
+          reader.readAsDataURL(file);
+        });
+        newItems.push({
+          id: `${file.name}-${Date.now()}-${Math.random()}`,
+          name: file.name,
+          sizeBytes: file.size,
+          mimeType: file.type,
+          base64,
+          previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
+        });
+      }
+      setAttachments((prev) => [...prev, ...newItems]);
+    } catch {
+      for (const item of newItems) {
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      }
+      setUploadError('Could not read the selected files. Please try again.');
+    } finally {
+      setIsReadingAttachments(false);
     }
   };
 
@@ -295,6 +296,7 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
   // Submit feedback
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadingAttachments || isSubmitting) return;
     setGlobalError(null);
 
     if (title.trim().length < 3) {
@@ -600,7 +602,7 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
           <div className="flex items-center justify-between">
             <div className="block text-[13px] font-bold uppercase tracking-wide text-muted-foreground">
               4. Screenshots / Attachments{' '}
-              <span className="text-xs text-muted-foreground font-normal lowercase">(optional • max 4 files, 2.5 mb each)</span>
+              <span className="text-xs text-muted-foreground font-normal">(optional • up to {MAX_ATTACHMENT_COUNT} files, {MAX_TOTAL_SIZE_MIB} MiB combined)</span>
             </div>
             <span className="text-xs font-bold text-muted-foreground">
               {attachments.length} / {MAX_ATTACHMENT_COUNT} files
@@ -614,7 +616,12 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
             multiple
             accept=".png,.jpg,.jpeg,.webp,.pdf"
             className="hidden"
-            onChange={(e) => handleFilesSelected(e.target.files)}
+            disabled={isReadingAttachments || isSubmitting}
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void handleFilesSelected(files);
+            }}
           />
 
           {/* Dropzone Card */}
@@ -629,12 +636,12 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
               Click to browse or drop screenshots &amp; documents
             </p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              PNG, JPG, WebP, or PDF up to 2.5 MB each (attached in-memory to email with 0 bytes saved to cloud)
+              PNG, JPG, WebP, or PDF up to 2.5 MiB per file
             </p>
           </div>
 
           {uploadError && (
-            <p className="text-xs text-destructive font-semibold flex items-center gap-1.5">
+            <p role="alert" className="text-xs text-destructive font-semibold flex items-center gap-1.5">
               <AlertCircle className="size-4 shrink-0" />
               {uploadError}
             </p>
@@ -750,7 +757,7 @@ export function UserFeedbackForm({ accountId }: { accountId: string }) {
 
           <Button
             type="submit"
-            disabled={isSubmitting || title.trim().length < 3 || description.trim().length < 10}
+            disabled={isReadingAttachments || isSubmitting || title.trim().length < 3 || description.trim().length < 10}
             className="btn-shine-indigo h-10 px-6 text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shadow-sm flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             {isSubmitting ? (
