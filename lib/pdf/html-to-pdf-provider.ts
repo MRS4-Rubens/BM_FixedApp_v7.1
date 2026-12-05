@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer';
 import { getPdfEnv } from '@/lib/env';
-import { scrubString } from '@/lib/observability/sentry-redaction';
 
 /**
  * HTML → PDF through Cloudflare Browser Rendering ("Browser Run") REST API (switched from CustomJS, LAUNCH-L7).
@@ -14,7 +13,6 @@ import { scrubString } from '@/lib/observability/sentry-redaction';
 const PDF_RENDER_TIMEOUT_MS = 25_000;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const MAX_HTML_BYTES = 8 * 1024 * 1024;
-const MAX_ERROR_TEXT_CHARS = 200;
 export const CLOUDFLARE_MIN_INTERVAL_MS = 10_500;
 const MAX_RETRY_AFTER_MS = 30_000;
 
@@ -92,6 +90,11 @@ function retryAfterMs(response: Response): number {
   return Math.min(ms, MAX_RETRY_AFTER_MS);
 }
 
+function discardErrorBody(response: Response): void {
+  // Provider error bodies may contain document HTML. Body cleanup must not affect retries or diagnostics.
+  void response.body?.cancel().catch(() => undefined);
+}
+
 export async function renderHtmlToPdfBuffer(html: string, options: RenderOptions = {}): Promise<Buffer> {
   const htmlBytes = Buffer.byteLength(html, 'utf8');
   if (htmlBytes > MAX_HTML_BYTES) {
@@ -124,15 +127,14 @@ export async function renderHtmlToPdfBuffer(html: string, options: RenderOptions
   const run = async (): Promise<Buffer> => {
     let response = await attempt();
     if (response.status === 429) {
+      discardErrorBody(response);
       await sleep(retryAfterMs(response));
       lastRequestAt = Date.now();
       response = await attempt();
     }
     if (!response.ok) {
-      // Never echo the token, even if the provider were to include request details.
-      const rawText = (await response.text()).split(CLOUDFLARE_API_TOKEN).join('[redacted]').replace(/[\u0000-\u001f]+/g, ' ');
-      const text = scrubString(rawText).slice(0, MAX_ERROR_TEXT_CHARS);
-      throw new PdfRenderError('http', `PDF rendering failed (${response.status}): ${text}`, response.status);
+      discardErrorBody(response);
+      throw new PdfRenderError('http', `PDF rendering failed (HTTP ${response.status}).`, response.status);
     }
     return Buffer.from(await response.arrayBuffer()); // body read is covered by the same timeout signal
   };
