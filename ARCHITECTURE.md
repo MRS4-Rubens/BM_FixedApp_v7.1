@@ -172,7 +172,7 @@ Actions with distinct risk profiles declare an explicit `rateLimit` option in `c
 With the verified policy enabled, a single valid `CF-Connecting-IP` is normalized before use. Lists, local addresses, pseudo-IPv4 and the shared Cloudflare Worker address fall back to `'unknown'`. `X-Forwarded-For`, `True-Client-IP` and other forwarding hints never select a rate-limit bucket. With no opt-in, all forwarded identity is ignored.
 
 ### 4. Unknown IP Rule
-Each IP-limited operation uses a shared fallback bucket when visitor IP is unknown, including public logo requests. Check that fallback traffic is acceptable before release. A verified public IP can also be shared by people behind the same router. Their IP counter is shared, while login and recovery keep their separate email counters and authenticated actions keep their user counters.
+When the visitor IP is unknown, email sign-in uses the account email counter after the bounded body read. Sign-in requests without a usable email and other IP-limited operations, including public logo requests, use a shared fallback. Check those shared limits before release. People behind the same router can share a verified IP counter while login and recovery keep their separate email counters and authenticated actions keep their user counters.
 
 ### 5. Timeout-as-Outage Rule
 `checkRateLimit` catches Upstash's default silent-allow behavior on timeout (`reason === 'timeout'`) and throws an explicit error (`Rate limiter timed out`). This ensures that `enforceRateLimit` treats timeouts as service outages and strictly executes the action's chosen `outage` policy (`fail-open` or `fail-closed`). Limiters enforce a 2000 ms timeout (`timeout: 2000`).

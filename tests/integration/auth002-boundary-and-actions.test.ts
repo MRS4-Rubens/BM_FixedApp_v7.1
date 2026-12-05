@@ -156,16 +156,33 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       expect(state.counts.get(ipBucket)).toBe(31);
     });
 
-    it('uses the same fallback bucket when unverified header values change', async () => {
+    it('keeps a second account available after repeated logins with no trusted IP', async () => {
+      state.ipPolicy = 'untrusted';
+      const first = 'owner@example.invalid';
+      const second = 'staff@example.invalid';
+      for (let attempt = 0; attempt < 35; attempt++) {
+        const response = await postLogin(first, {
+          'cf-connecting-ip': attempt % 2 === 0 ? '203.0.113.10' : '203.0.113.11',
+          'x-forwarded-for': attempt % 2 === 0 ? '192.0.2.1' : '192.0.2.2',
+        });
+        expect(response.status).toBe(attempt < 10 ? 200 : 429);
+      }
+      expect((await postLogin(second)).status).toBe(200);
+      expect([...state.counts]).toEqual([
+        ['login:email:' + hashEmailForRateLimit(first), 35],
+        ['login:email:' + hashEmailForRateLimit(second), 1],
+      ]);
+      expect(state.forwarded).toHaveBeenCalledTimes(11);
+    });
+
+    it('keeps unidentified sign-ins in the shared quota without blocking email sign-in', async () => {
       state.ipPolicy = 'untrusted';
       const bucket = 'login:ip:unknown';
-      state.counts.set(bucket, 29);
-      expect((await postLogin('owner@example.invalid', {
-        'cf-connecting-ip': '203.0.113.10', 'x-forwarded-for': '192.0.2.1',
-      })).status).toBe(200);
+      state.counts.set(bucket, 30);
+      expect((await postLogin(' ', { 'cf-connecting-ip': '203.0.113.10' })).status).toBe(429);
       expect((await postLogin('staff@example.invalid', {
         'cf-connecting-ip': '203.0.113.11', 'x-forwarded-for': '192.0.2.2',
-      })).status).toBe(429);
+      })).status).toBe(200);
       expect(state.counts.get(bucket)).toBe(31);
       expect(state.forwarded).toHaveBeenCalledOnce();
     });
@@ -181,6 +198,20 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       const request = new Request('https://ci.example.invalid/api/auth/' + pathname, init);
       return POST(request, { params: Promise.resolve({ path }) });
     }
+
+    it('rejects an oversized email sign-in before using the account fallback', async () => {
+      state.ipPolicy = 'untrusted';
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.close());
+      const body = new ReadableStream({ pull }, { highWaterMark: 0 });
+      const response = await postStream(['sign-in', 'email'], body, {
+        'content-length': String(maxBodyBytes + 1),
+      });
+
+      expect(response.status).toBe(413);
+      expect(pull).not.toHaveBeenCalled();
+      expect(state.counts.size).toBe(0);
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
 
     it.each([
       { path: ['sign-in', 'email'], bucket: 'login', attempts: 30, pathname: 'sign%2Din/email' },

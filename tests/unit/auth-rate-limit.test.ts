@@ -87,6 +87,18 @@ describe('Auth Rate Limiting Layer (AUTH-002)', () => {
     expect(loginEmail.calls).toHaveLength(0);
   });
 
+  it('uses the account email limit when the visitor IP is unknown', async () => {
+    loginIp = createRecordingLimiter({ allowed: false });
+    limiters.loginIp = loginIp.limiter;
+
+    const email = 'alice@example.invalid';
+    const result = await enforceLoginRateLimit({ ip: 'unknown', email }, limiters);
+
+    expect(result).toEqual({ allowed: true });
+    expect(loginIp.calls).toEqual([]);
+    expect(loginEmail.calls).toEqual([`login:email:${hashEmailForRateLimit(email)}`]);
+  });
+
   it('IP-blocked login stops immediately and does NOT consume email limiter', async () => {
     loginIp = createRecordingLimiter({ allowed: false });
     limiters.loginIp = loginIp.limiter;
