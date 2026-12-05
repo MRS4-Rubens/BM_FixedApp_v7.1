@@ -118,8 +118,9 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       body: ReadableStream<Uint8Array>,
       headers: HeadersInit = {},
       pathname = path.join('/'),
+      signal?: AbortSignal,
     ) {
-      const init = { method: 'POST', body, headers, duplex: 'half' };
+      const init = { method: 'POST', body, headers, duplex: 'half', signal };
       const request = new Request('https://ci.example.invalid/api/auth/' + pathname, init);
       return POST(request, { params: Promise.resolve({ path }) });
     }
@@ -207,6 +208,80 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
 
       expect(response.status).toBe(400);
       expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it('times out an unfinished read without waiting for stream cleanup', async () => {
+      vi.useFakeTimers();
+      try {
+        const cancel = vi.fn(() => new Promise<void>(() => {}));
+        const body = new ReadableStream<Uint8Array>({ cancel }, { highWaterMark: 0 });
+        const pending = postStream(['sign-out'], body);
+
+        await vi.advanceTimersByTimeAsync(15_000);
+        const response = await pending;
+        expect(response.status).toBe(408);
+        expect(await response.json()).toMatchObject({ code: 'REQUEST_TIMEOUT' });
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(body.locked).toBe(false);
+        expect(state.forwarded).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('cancels an interrupted upload and clears the deadline', async () => {
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        const cancel = vi.fn();
+        const body = new ReadableStream<Uint8Array>({ cancel }, { highWaterMark: 0 });
+        const pending = postStream(['sign-out'], body, {}, 'sign-out', controller.signal);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(body.locked).toBe(true);
+
+        controller.abort();
+        const response = await pending;
+        expect(response.status).toBe(400);
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(body.locked).toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(state.forwarded).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not forward a request that disconnected before its body could be read', async () => {
+      const pull = vi.fn();
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
+      const response = await postStream(['sign-out'], body, {}, 'sign-out', AbortSignal.abort());
+      expect(response.status).toBe(400);
+      expect(pull).not.toHaveBeenCalled();
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it('clears the deadline when a normal request completes', async () => {
+      vi.useFakeTimers();
+      try {
+        const cancel = vi.fn();
+        const body = new ReadableStream<Uint8Array>({
+          start(stream) {
+            stream.enqueue(new TextEncoder().encode('email=guest%40example.com'));
+            stream.close();
+          },
+          cancel,
+        });
+        const response = await postStream(['sign-out'], body, { 'content-type': 'application/x-www-form-urlencoded' });
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe('email=guest%40example.com');
+        expect(state.forwarded).toHaveBeenCalledOnce();
+        expect(cancel).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('rate-limits 20 POSTs to /api/auth/sign-in/email: first 10 pass, later return 429 with Retry-After and code', async () => {

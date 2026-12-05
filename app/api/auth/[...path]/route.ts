@@ -14,6 +14,7 @@ type PostArgs = Parameters<(typeof handlers)['POST']>;
 type PostResult = ReturnType<(typeof handlers)['POST']>;
 
 const MAX_AUTH_BODY_BYTES = 16 * 1024;
+const AUTH_BODY_READ_TIMEOUT_MS = 15_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -23,31 +24,54 @@ function requestTooLarge(): Response {
   return Response.json({ message: 'Request body is too large.', code: 'PAYLOAD_TOO_LARGE' }, { status: 413 });
 }
 
+function unreadableBody(): Response {
+  return Response.json({ message: 'Could not read the request body.', code: 'INVALID_REQUEST' }, { status: 400 });
+}
+
 /** Buffer only accepted bytes, so neither email extraction nor Neon can read an unbounded request. */
 async function readAuthBody(request: Request): Promise<Uint8Array<ArrayBuffer> | null | Response> {
   const length = request.headers.get('content-length');
   if (length !== null && /^\d+$/.test(length) && Number(length) > MAX_AUTH_BODY_BYTES) {
     return requestTooLarge();
   }
-  if (request.body === null) return null;
+  if (request.body === null) return request.signal.aborted ? unreadableBody() : null;
 
   const reader = request.body.getReader();
   const bytes = new Uint8Array(MAX_AUTH_BODY_BYTES);
   let size = 0;
+  let stopped: Response | undefined;
+  function stopReading(response: Response): Response {
+    if (stopped) return stopped;
+    stopped = response;
+    // Cancel settles a pending read without waiting for the underlying source to finish cleanup.
+    void reader.cancel().catch(() => undefined);
+    return response;
+  }
+
+  const onDisconnect = () => stopReading(unreadableBody());
+  const signal = request.signal;
+  signal.addEventListener('abort', onDisconnect, { once: true });
+  const deadline = setTimeout(() => {
+    stopReading(Response.json({ message: 'Request body timed out.', code: 'REQUEST_TIMEOUT' }, { status: 408 }));
+  }, AUTH_BODY_READ_TIMEOUT_MS);
   try {
+    if (signal.aborted) return onDisconnect();
+
     while (true) {
       const chunk = await reader.read();
+      if (stopped) return stopped;
       if (chunk.done) return bytes.subarray(0, size);
       if (chunk.value.byteLength > MAX_AUTH_BODY_BYTES - size) {
-        void reader.cancel().catch(() => undefined);
-        return requestTooLarge();
+        return stopReading(requestTooLarge());
       }
       bytes.set(chunk.value, size);
       size += chunk.value.byteLength;
     }
   } catch {
-    return Response.json({ message: 'Could not read the request body.', code: 'INVALID_REQUEST' }, { status: 400 });
+    return stopped ?? unreadableBody();
   } finally {
+    clearTimeout(deadline);
+    signal.removeEventListener('abort', onDisconnect);
     reader.releaseLock();
   }
 }
@@ -104,6 +128,8 @@ export async function POST(...[request, context]: PostArgs): PostResult {
     const email = await enforceAuthEmailRateLimit(kind, readEmailFromBody(body, request.headers));
     if (!email.allowed) return blockedResponse(email);
   }
+
+  if (request.signal.aborted) return unreadableBody();
 
   // Replay the original bytes and preserve the URL, headers and cancellation signal.
   return handlers.POST(body === null ? request : new Request(request, { body }), context);
