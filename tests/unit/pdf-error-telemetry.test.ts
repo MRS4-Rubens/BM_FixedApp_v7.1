@@ -18,7 +18,10 @@ it('keeps invoice details in a failed renderer response out of logs and Sentry',
     sendDefaultPii: false,
     ...sentryRedactionHooks,
     transport: () => ({
-      send: async (envelope) => { envelopes.push(envelope); return { statusCode: 200 }; },
+      send: async (envelope: unknown) => {
+        envelopes.push(envelope);
+        return { statusCode: 200 };
+      },
       flush: async () => true,
     }),
   });
