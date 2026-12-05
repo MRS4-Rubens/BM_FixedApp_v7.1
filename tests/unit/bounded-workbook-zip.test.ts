@@ -1,8 +1,10 @@
 import { Readable } from 'node:stream';
+import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
-import { fromBufferPromise } from 'yauzl';
-import { describe, expect, it } from 'vitest';
+import { fromBufferPromise, ZipFile } from 'yauzl';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeWorkbookZip, readWorkbookEntry } from '@/lib/import/bounded-workbook-zip';
+import { readImportFile } from '@/lib/import/read-file';
 
 describe('workbook expanded byte limit', () => {
   it('accepts an entry that consumes the remaining budget exactly', async () => {
@@ -19,6 +21,24 @@ describe('workbook expanded byte limit', () => {
   it('rejects a truncated entry without passing a partial buffer to the workbook parser', async () => {
     const stream = Readable.from([Buffer.from('ab')]);
     await expect(readWorkbookEntry(stream, 3, 3)).rejects.toThrow('ended before its declared size');
+  });
+
+  it('rejects an expanded stream overrun before handing the workbook to ExcelJS', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Customers');
+    sheet.addRows([['Name'], ['Dummy customer']]);
+    const original = Buffer.from(await workbook.xlsx.writeBuffer());
+
+    // Simulate a reader returning too many bytes, using ordinary chunks and a valid workbook.
+    const openEntry = vi.spyOn(ZipFile.prototype, 'openReadStreamPromise').mockImplementationOnce(async (entry) =>
+      Readable.from([Buffer.alloc(entry.uncompressedSize), Buffer.from('a')]),
+    );
+    const excelReader = vi.spyOn(ExcelJS.Workbook.prototype, 'xlsx', 'get');
+    const result = await readImportFile({ fileName: 'customers.xlsx', base64: original.toString('base64') });
+
+    expect(openEntry).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ ok: false, code: 'UNSAFE_FILE' });
+    expect(excelReader).not.toHaveBeenCalled();
   });
 
   it('shares the budget across entries and returns their verified bytes as stored ZIP entries', async () => {
