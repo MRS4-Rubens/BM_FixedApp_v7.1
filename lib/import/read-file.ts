@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { normalizeWorkbookZip } from '@/lib/import/bounded-workbook-zip';
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from '@/lib/import/columns';
 
 /**
@@ -8,7 +9,7 @@ import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from '@/lib/import/columns';
  *  - base64 shape and decoded size (IMPORT_MAX_BYTES) before anything is parsed;
  *  - file type from the CONTENT (zip magic for .xlsx, valid UTF-8 without NUL bytes for .csv), not just the name;
  *  - .xlsx is a zip: its central directory is read first and the file is refused if it declares too many entries
- *    or too much uncompressed data (zip bomb) or uses ZIP64, before ExcelJS inflates anything;
+ *    or too much declared data or uses ZIP64. The reader then caps actual expanded bytes before ExcelJS;
  *  - at most IMPORT_MAX_ROWS data rows; CSV parsing stops as soon as the limit is passed.
  * Cell values are read as their displayed text, so formulas contribute their cached result, never the formula.
  */
@@ -36,8 +37,8 @@ const MAX_ZIP_ENTRIES = 200;
  * SVC-03: ExcelJS builds the whole workbook in memory (several times the XML size) before the row limit is checked,
  * on a 512 MB Render instance that already uses ~160–220 MB. Real 1000-row files unpack to ~0.5 MB (customers 541 KB,
  * products 464 KB, measured 2026-11-22); 1000 unique rows with every column at its maximum length in Indian-language
- * text unpack to ~3.6 MB (products) / ~2.3 MB (customers), see tests/unit/bulk-import-reader.test.ts. 8 MB keeps more
- * than twice that headroom and refuses anything bigger before a single byte is inflated (it was 30 MB).
+ * text unpack to ~3.6 MB (products) / ~2.3 MB (customers), see tests/unit/bulk-import-reader.test.ts. The 8 MiB cap
+ * leaves room for valid workbooks and bounds the expanded archive before ExcelJS loads it.
  */
 export const MAX_ZIP_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -167,13 +168,19 @@ function toSheet(rawRows: readonly (readonly string[])[], rowNumbers?: readonly 
 }
 
 async function readXlsx(bytes: Buffer): Promise<ReadFileResult> {
+  const unsafeFile = () => fail('UNSAFE_FILE', 'This Excel file could not be opened safely. Save it again as a normal .xlsx file and retry.');
   if (inspectZip(bytes) === null) {
-    return fail('UNSAFE_FILE', 'This Excel file could not be opened safely. Save it again as a normal .xlsx file and retry.');
+    return unsafeFile();
+  }
+  let normalized: ArrayBuffer;
+  try {
+    normalized = await normalizeWorkbookZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES);
+  } catch {
+    return unsafeFile();
   }
   const workbook = new ExcelJS.Workbook();
   try {
-    // ExcelJS declares its own `Buffer extends ArrayBuffer`; give it a plain ArrayBuffer copy of the bytes (JSZip reads it).
-    await workbook.xlsx.load(new Uint8Array(bytes).buffer);
+    await workbook.xlsx.load(normalized);
   } catch {
     return fail('UNREADABLE_FILE', 'This Excel file could not be read. Save it again as .xlsx (not .xls) and retry.');
   }
