@@ -64,26 +64,23 @@ async function handleLogoGet(
       });
     }
 
-    const ip = getClientIp(request.headers);
-    if (ip !== 'unknown') {
-      const outcome = await enforceRateLimit({
-        limiter: publicAssetLimiter,
-        identifier: `logo:${ip}`,
-        policy: 'fail-open',
-        scope: 'logo-route',
-      });
-      if (!outcome.allowed) {
-        return new NextResponse(
-          outcome.reason === 'limited' ? 'Too Many Requests' : 'Service Unavailable',
-          {
-            status: outcome.reason === 'limited' ? 429 : 503,
-            headers: {
-              'Retry-After': String(outcome.retryAfterSeconds),
-              'Cache-Control': 'no-store',
-            },
+    const outcome = await enforceRateLimit({
+      limiter: publicAssetLimiter,
+      identifier: `logo:${getClientIp(request.headers)}`,
+      policy: 'fail-open',
+      scope: 'logo-route',
+    });
+    if (!outcome.allowed) {
+      return new NextResponse(
+        outcome.reason === 'limited' ? 'Too Many Requests' : 'Service Unavailable',
+        {
+          status: outcome.reason === 'limited' ? 429 : 503,
+          headers: {
+            'Retry-After': String(outcome.retryAfterSeconds),
+            'Cache-Control': 'no-store',
           },
-        );
-      }
+        },
+      );
     }
 
     const businessRows = await db

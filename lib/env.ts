@@ -407,6 +407,13 @@ export function getPdfEnv(): PdfEnv { return pdfEnv.get(); }
 export function getEmailEnv(): EmailEnv { return emailEnv.get(); }
 export function getRateLimitEnv(): RateLimitEnv { return rateLimitEnv.get(); }
 
+/** Enable only after verifying that every inbound path goes through the trusted Render public ingress. */
+export function getClientIpIngress(source: EnvSource = process.env): 'render-public' | 'untrusted' {
+  return source.RENDER === 'true' && source.TRUSTED_CLIENT_IP_INGRESS === 'render-public'
+    ? 'render-public'
+    : 'untrusted';
+}
+
 /* ------------------------------------------------------------------ */
 /* Boot-time checks                                                     */
 /* ------------------------------------------------------------------ */
