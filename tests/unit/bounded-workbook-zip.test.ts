@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import { fromBufferPromise, ZipFile } from 'yauzl';
 import { describe, expect, it, vi } from 'vitest';
 import { normalizeWorkbookZip, readWorkbookEntry } from '@/lib/import/bounded-workbook-zip';
-import { readImportFile } from '@/lib/import/read-file';
+import { inspectZip, MAX_ZIP_UNCOMPRESSED_BYTES, readImportFile } from '@/lib/import/read-file';
 
 describe('workbook expanded byte limit', () => {
   it('accepts an entry that consumes the remaining budget exactly', async () => {
@@ -38,6 +38,30 @@ describe('workbook expanded byte limit', () => {
 
     expect(openEntry).toHaveBeenCalledOnce();
     expect(result).toMatchObject({ ok: false, code: 'UNSAFE_FILE' });
+    expect(excelReader).not.toHaveBeenCalled();
+  });
+
+  it('rejects damaged compressed data after ZIP preflight and before ExcelJS', async () => {
+    const archive = new JSZip();
+    archive.file('dummy.xml', '<customer>Dummy customer</customer>');
+    const bytes = await archive.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+    const zip = await fromBufferPromise(bytes, { lazyEntries: true });
+    try {
+      for await (const entry of zip.eachEntry()) {
+        const { fileDataStart } = await zip.readLocalFileHeaderPromise(entry, { minimal: true });
+        // A reserved DEFLATE block type fails immediately, without producing expanded data.
+        bytes[fileDataStart] = 0xff;
+      }
+    } finally {
+      zip.close();
+    }
+
+    expect(inspectZip(bytes)).toMatchObject({ entries: 1 });
+    await expect(normalizeWorkbookZip(bytes, 1, MAX_ZIP_UNCOMPRESSED_BYTES)).rejects.toMatchObject({ code: 'Z_DATA_ERROR' });
+
+    const excelReader = vi.spyOn(ExcelJS.Workbook.prototype, 'xlsx', 'get');
+    await expect(readImportFile({ fileName: 'damaged.xlsx', base64: bytes.toString('base64') }))
+      .resolves.toMatchObject({ ok: false, code: 'UNSAFE_FILE' });
     expect(excelReader).not.toHaveBeenCalled();
   });
 
