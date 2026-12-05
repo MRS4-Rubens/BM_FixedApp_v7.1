@@ -9,7 +9,11 @@ export type FeedbackSeverity = (typeof FEEDBACK_SEVERITIES)[number];
 
 export const MAX_ATTACHMENT_COUNT = 4;
 export const MAX_FILE_SIZE_BYTES = 2.5 * 1024 * 1024; // 2.5 MB per file
-export const MAX_TOTAL_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB total
+export const MAX_TOTAL_SIZE_MIB = 4;
+// Base64 expands this to about 5.34 MiB, leaving room under the 6 MiB Server Action cap.
+export const MAX_TOTAL_SIZE_BYTES = MAX_TOTAL_SIZE_MIB * 1024 * 1024;
+export const ATTACHMENT_TOTAL_ERROR = `Combined attachments must be ${MAX_TOTAL_SIZE_MIB} MiB or smaller.`;
+export const MAX_FEEDBACK_URL_CHARS = 2048;
 
 export const ALLOWED_MIME_TYPES = [
   'image/png',
@@ -37,11 +41,11 @@ const feedbackAttachmentSchema = z.object({
 export type FeedbackAttachment = z.infer<typeof feedbackAttachmentSchema>;
 
 const feedbackDiagnosticsSchema = z.object({
-  currentUrl: z.string().optional(),
-  browser: z.string().optional(),
-  os: z.string().optional(),
-  screenResolution: z.string().optional(),
-  submittedAt: z.string().optional(),
+  currentUrl: z.string().max(MAX_FEEDBACK_URL_CHARS).optional(),
+  browser: z.string().max(128).optional(),
+  os: z.string().max(128).optional(),
+  screenResolution: z.string().max(128).optional(),
+  submittedAt: z.string().max(128).optional(),
 });
 
 export type FeedbackDiagnostics = z.infer<typeof feedbackDiagnosticsSchema>;
@@ -69,7 +73,7 @@ export const sendFeedbackSchema = z.object({
     .default([])
     .refine(
       (files) => files.reduce((sum, f) => sum + f.sizeBytes, 0) <= MAX_TOTAL_SIZE_BYTES,
-      { message: 'Total combined attachment size must be 10 MB or smaller' }
+      { message: ATTACHMENT_TOTAL_ERROR }
     ),
 });
 

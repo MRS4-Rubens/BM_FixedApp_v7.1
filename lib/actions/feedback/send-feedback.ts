@@ -8,6 +8,7 @@ import {
   sendFeedbackSchema,
   MAX_FILE_SIZE_BYTES,
   MAX_TOTAL_SIZE_BYTES,
+  ATTACHMENT_TOTAL_ERROR,
 } from '@/lib/validations/feedback';
 import { getRequestSession } from '@/lib/auth/request-session';
 import { db } from '@/lib/db/client';
@@ -77,7 +78,7 @@ export const sendFeedbackAction = createAuthenticatedAction(
     }));
     const totalBytes = validated.reduce((sum, item) => sum + item.upload.sizeBytes, 0);
     if (totalBytes > MAX_TOTAL_SIZE_BYTES) {
-      throw new ActionError('Total combined attachment size must be 10 MB or smaller.', {
+      throw new ActionError(ATTACHMENT_TOTAL_ERROR, {
         code: 'FILE_TOO_LARGE',
       });
     }
