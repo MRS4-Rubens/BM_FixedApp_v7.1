@@ -110,6 +110,8 @@ describe('instrumentation.ts (ARCH-005)', () => {
   it('uses the same Render build commit for source maps and browser events', async () => {
     vi.stubEnv('RENDER', 'true');
     vi.stubEnv('RENDER_GIT_COMMIT', 'render-build-commit');
+    vi.stubEnv('NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY', 'dummy-site-key');
+    vi.stubEnv('LOGIN_TURNSTILE_SECRET_KEY', 'dummy-secret-key');
     vi.stubEnv('SENTRY_ORG', 'test-org');
     vi.stubEnv('SENTRY_PROJECT', 'test-project');
     vi.stubEnv('SENTRY_AUTH_TOKEN', 'dummy-test-token');
@@ -120,6 +122,15 @@ describe('instrumentation.ts (ARCH-005)', () => {
       expect.objectContaining({ env: { NEXT_PUBLIC_SENTRY_RELEASE: 'render-build-commit' } }),
       expect.objectContaining({ release: { name: 'render-build-commit' } }),
     );
+  });
+
+  it('blocks a Render build that cannot run the login challenge', async () => {
+    vi.stubEnv('RENDER', 'true');
+    vi.stubEnv('NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY', undefined);
+    vi.stubEnv('LOGIN_TURNSTILE_SECRET_KEY', undefined);
+
+    await expect(import('../../next.config.mjs')).rejects.toThrow('Render sign-in requires');
+    expect(withSentryConfig).not.toHaveBeenCalled();
   });
 });
 
