@@ -27,6 +27,9 @@ export const businessInvitations = pgTable('business_invitations', {
   updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index('business_invitations_business_id_idx').on(table.business_id),
+  index('business_invitations_pending_email_expiry_idx')
+    .on(table.email, table.expires_at)
+    .where(sql`${table.status} = 'pending'`),
   // At most one open invite per email per business (expired-but-pending rows are reused by a re-invite).
   uniqueIndex('business_invitations_one_pending_per_email')
     .on(table.business_id, table.email)

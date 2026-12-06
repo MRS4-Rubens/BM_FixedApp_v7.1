@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { getRequestSession } from '@/lib/auth/request-session';
 import { db } from '@/lib/db/client';
 import { businessInvitations, businesses } from '@/lib/db/schema';
@@ -21,7 +21,8 @@ export async function listMyPendingInvites() {
     .innerJoin(businesses, eq(businesses.id, businessInvitations.business_id))
     .where(and(
       eq(businessInvitations.email, email),
-      eq(businessInvitations.status, 'pending'),
+      // The fixed predicate lets prepared queries use the partial index.
+      sql`${businessInvitations.status} = 'pending'`,
       gt(businessInvitations.expires_at, new Date()),
     ))
     .orderBy(asc(businessInvitations.expires_at), asc(businessInvitations.id));

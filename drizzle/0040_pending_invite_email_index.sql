@@ -1,0 +1,1 @@
+CREATE INDEX "business_invitations_pending_email_expiry_idx" ON "business_invitations" USING btree ("email","expires_at") WHERE "business_invitations"."status" = 'pending';

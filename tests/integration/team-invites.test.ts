@@ -480,6 +480,26 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     expect(await errorCode(acceptTeamInvite({ invitation_id: unrelated.invitationId }))).toBe('INVITE_NOT_FOUND');
   });
 
+  it('can plan the pending-email lookup with the index using a generic prepared plan', async () => {
+    await createBusiness();
+    await createInvite('indexed@example.test');
+
+    await pg.transaction(async (tx) => {
+      // A tiny fixture favors a table scan. This checks index eligibility rather than timing.
+      await tx.exec("SET LOCAL enable_seqscan = off; SET LOCAL plan_cache_mode = force_generic_plan;");
+      await tx.exec("PREPARE pending_by_email (text, timestamptz) AS SELECT id FROM business_invitations WHERE email = $1 AND status = 'pending' AND expires_at > $2");
+      try {
+        const plan = await tx.query<{ 'QUERY PLAN': string }>(
+          "EXPLAIN EXECUTE pending_by_email ('indexed@example.test', now())",
+        );
+        expect(plan.rows.map((row) => row['QUERY PLAN']).join('\n'))
+          .toContain('business_invitations_pending_email_expiry_idx');
+      } finally {
+        await tx.exec('DEALLOCATE pending_by_email');
+      }
+    });
+  });
+
   it('the database itself rejects malformed invite rows', async () => {
     const { businessId, ownerId } = await createBusiness();
     const insert = (email: string, status: string) =>
