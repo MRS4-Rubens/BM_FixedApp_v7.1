@@ -131,22 +131,22 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
       await expect(authModal.loginEmailInput).toBeVisible();
     }
 
-    async function signStaffBackIn() {
+    async function signStaffBackIn(destination: RegExp) {
       await authModal.fillLogin(staffEmail, staffPassword);
       await authModal.submitLogin();
-      await waitForAppUrl(staffPage, /\/dashboard$/, 30_000);
+      await waitForAppUrl(staffPage, destination, 30_000);
     }
 
     await test.step('Sidebar Sign Out ends the staff session', async () => {
       await staffPage.getByRole('button', { name: 'User profile and menu' }).click();
       await signOutAndRequireLogin(staffPage.getByRole('button', { name: 'Sign Out', exact: true }));
-      await signStaffBackIn();
+      await signStaffBackIn(/\/dashboard$/);
     });
 
     await test.step('Invitation account switch ends the staff session', async () => {
       await gotoApp(staffPage, '/invite');
       await signOutAndRequireLogin(staffPage.getByRole('button', { name: 'Sign out and use the invited account' }));
-      await signStaffBackIn();
+      await signStaffBackIn(/\/invite$/);
     });
 
     // ── 4. Owner: the member is listed, then removed ─────────────────────────
