@@ -13,7 +13,7 @@ import { setLocalLockTimeout, withTransactionRetry } from '@/lib/db/transaction'
 import { businessInvitations, users } from '@/lib/db/schema';
 import { sensitiveActionLimiter } from '@/lib/rate-limit/upstash';
 import { inviteTeamMemberSchema } from '@/lib/validations/team';
-import { generateInviteToken, hashInviteToken } from '@/lib/team/invite-token';
+import { generateInviteStorageHash } from '@/lib/team/invite-token';
 import { computeInviteExpiry, isInviteExpired } from '@/lib/team/invite-format';
 import { evaluateNewInvite } from '@/lib/team/seats';
 import { evaluateRoleGrant } from '@/lib/team/role-rules';
@@ -39,7 +39,7 @@ const INVITE_CONSTRAINTS: readonly PgConstraintMapping[] = [
 /**
  * Owner invites someone by e-mail (feature A).
  * Seats are checked under the business row lock. An EXPIRED pending invite for the same e-mail is reused
- * (new token + new expiry) instead of creating a second row. Whether the address already has an account
+ * (new expiry) instead of creating a second row. Whether the address already has an account
  * elsewhere is deliberately NOT checked here (that would let owners probe who uses the platform); the accept
  * step enforces "one account = one business".
  */
@@ -58,8 +58,7 @@ export const inviteTeamMember = createAuthenticatedAction(
     }
 
     const requestContext = await getAuditRequestContext();
-    const token = generateInviteToken();
-    const tokenHash = hashInviteToken(token);
+    const tokenHash = generateInviteStorageHash();
 
     let result: { invitationId: string; expiresAt: Date; businessName: string; reused: boolean };
     try {
@@ -161,7 +160,7 @@ export const inviteTeamMember = createAuthenticatedAction(
       throw toThrowable(error, INVITE_CONSTRAINTS);
     }
 
-    const inviteUrl = buildInviteUrl(token);
+    const inviteUrl = buildInviteUrl();
     const emailSent = await sendTeamInviteEmail({
       to: input.email,
       businessName: result.businessName,

@@ -60,7 +60,7 @@ export function InviteLinkPanel({ result, businessName, role = 'staff', onDone }
               : `We couldn't send the e-mail. Share this link with ${result.email} instead.`}
           </h4>
           <p className="text-xs text-muted-foreground">
-            You can copy the private invitation link below or share it directly over WhatsApp.
+            Share the invitations page. The recipient needs to sign in with the invited e-mail address.
           </p>
         </div>
 

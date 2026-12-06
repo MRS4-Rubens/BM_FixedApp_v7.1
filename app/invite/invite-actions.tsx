@@ -8,7 +8,7 @@ import { acceptTeamInvite } from '@/lib/actions/team/accept-team-invite';
 import { clearBrowserDrafts } from '@/lib/browser/draft-storage';
 
 /** Feature A: the "Join <business>" button on the invite page. */
-export function AcceptInviteButton({ token, businessName }: { token: string; businessName: string }) {
+export function AcceptInviteButton({ invitationId, businessName }: { invitationId: string; businessName: string }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -16,7 +16,7 @@ export function AcceptInviteButton({ token, businessName }: { token: string; bus
   const handleAccept = () => {
     setError(null);
     startTransition(async () => {
-      const result = await acceptTeamInvite({ token });
+      const result = await acceptTeamInvite({ invitation_id: invitationId });
       if (result.success) {
         router.replace('/dashboard');
         router.refresh();
@@ -47,7 +47,7 @@ export function AcceptInviteButton({ token, businessName }: { token: string; bus
 }
 
 /** Feature A: lets someone signed in with the wrong account switch to the invited one. */
-export function SwitchAccountButton({ continueHref }: { continueHref: string }) {
+export function SwitchAccountButton() {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [signOutError, setSignOutError] = useState(false);
@@ -63,7 +63,7 @@ export function SwitchAccountButton({ continueHref }: { continueHref: string }) 
         return;
       }
       clearBrowserDrafts();
-      router.push(continueHref);
+      router.push('/invite/continue?mode=login');
       router.refresh();
     });
   };

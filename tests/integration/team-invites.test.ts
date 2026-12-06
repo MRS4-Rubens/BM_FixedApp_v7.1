@@ -94,8 +94,8 @@ import { revokeTeamInvite } from '@/lib/actions/team/revoke-team-invite';
 import { removeTeamMember } from '@/lib/actions/team/remove-team-member';
 import { acceptTeamInvite } from '@/lib/actions/team/accept-team-invite';
 import { getTeam } from '@/lib/actions/team/get-team';
-import { hashInviteToken } from '@/lib/team/invite-token';
-import { PENDING_INVITE_COOKIE, takePendingInvitePath } from '@/lib/team/pending-invite-cookie';
+import { listMyPendingInvites } from '@/lib/team/list-my-invites';
+import { PENDING_INVITE_COOKIE, PENDING_INVITE_MARKER, takePendingInvitePath } from '@/lib/team/pending-invite-cookie';
 
 const DRIZZLE_DIR = join(process.cwd(), 'drizzle');
 
@@ -120,12 +120,6 @@ async function applyMigrations(pg: PGlite): Promise<void> {
       .filter((statement) => statement.length > 0);
     for (const statement of statements) await pg.exec(statement);
   }
-}
-
-function tokenFromUrl(url: string): string {
-  const token = url.split('/invite/')[1];
-  if (!token) throw new Error(`no token in ${url}`);
-  return token;
 }
 
 describe('A1: team invites (PGlite, all migrations)', () => {
@@ -185,10 +179,10 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     state.session = { email, emailVerified };
   }
 
-  async function inviteAndGetToken(email: string): Promise<{ token: string; invitationId: string }> {
+  async function createInvite(email: string): Promise<{ invitationId: string }> {
     const result = await inviteTeamMember({ email });
     if (!result.success) throw new Error(`invite failed: ${result.error.code}`);
-    return { token: tokenFromUrl(result.data.inviteUrl), invitationId: result.data.invitationId };
+    return { invitationId: result.data.invitationId };
   }
 
   async function errorCode(promise: Promise<{ success: boolean; error?: { code?: string } }>): Promise<string> {
@@ -196,7 +190,7 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     return result.success ? 'OK' : (result.error?.code ?? 'UNKNOWN');
   }
 
-  it('owner invites: stores only the hash, e-mails the link, audits, and returns the link to the owner', async () => {
+  it('owner invite stores a private compatibility value and shares only the generic link', async () => {
     const { businessId } = await createBusiness();
     const result = await inviteTeamMember({ email: '  New.Staff@Example.com ' });
     expect(result.success).toBe(true);
@@ -204,16 +198,16 @@ describe('A1: team invites (PGlite, all migrations)', () => {
 
     expect(result.data.email).toBe('new.staff@example.com');
     expect(result.data.emailSent).toBe(true);
-    const token = tokenFromUrl(result.data.inviteUrl);
-    expect(state.sentEmails).toEqual([{ to: ['new.staff@example.com'], inviteUrl: `https://test.app/invite/${token}` }]);
+    expect(result.data.inviteUrl).toBe('https://test.app/invite');
+    expect(state.sentEmails).toEqual([{ to: ['new.staff@example.com'], inviteUrl: 'https://test.app/invite' }]);
 
     const rows = await pg.query<{ token_hash: string; status: string; role: string }>(
       'SELECT token_hash, status, role FROM business_invitations WHERE business_id = $1',
       [businessId],
     );
     expect(rows.rows).toHaveLength(1);
-    expect(rows.rows[0]?.token_hash).toBe(hashInviteToken(token));
-    expect(rows.rows[0]?.token_hash).not.toContain(token);
+    expect(rows.rows[0]?.token_hash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(result.data)).not.toContain(rows.rows[0]?.token_hash);
     expect(rows.rows[0]).toMatchObject({ status: 'pending', role: 'staff' });
 
     const audit = await pg.query<{ action: string }>(
@@ -230,13 +224,13 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.emailSent).toBe(false);
-      expect(result.data.inviteUrl).toMatch(/^https:\/\/test\.app\/invite\/[A-Za-z0-9_-]{43}$/);
+      expect(result.data.inviteUrl).toBe('https://test.app/invite');
     }
   });
 
   it('refuses duplicate, self and existing-member invites', async () => {
     const { businessId, ownerEmail } = await createBusiness();
-    await inviteAndGetToken('dup@example.com');
+    await createInvite('dup@example.com');
     expect(await errorCode(inviteTeamMember({ email: 'DUP@example.com' }))).toBe('ALREADY_INVITED');
     expect(await errorCode(inviteTeamMember({ email: ownerEmail.toUpperCase() }))).toBe('CANNOT_INVITE_SELF');
     await createUser('already@example.com', businessId, 'staff');
@@ -245,8 +239,8 @@ describe('A1: team invites (PGlite, all migrations)', () => {
 
   it('enforces seats: Essentials = owner + 2, open invites hold seats, cancelling frees one', async () => {
     await createBusiness('essentials');
-    const first = await inviteAndGetToken('s1@example.com');
-    await inviteAndGetToken('s2@example.com');
+    const first = await createInvite('s1@example.com');
+    await createInvite('s2@example.com');
     expect(await errorCode(inviteTeamMember({ email: 's3@example.com' }))).toBe('TEAM_SEAT_LIMIT');
 
     expect(await errorCode(revokeTeamInvite({ invitation_id: first.invitationId }))).toBe('OK');
@@ -266,7 +260,7 @@ describe('A1: team invites (PGlite, all migrations)', () => {
 
   it('staff cannot use any owner team action', async () => {
     const { businessId } = await createBusiness();
-    const { invitationId } = await inviteAndGetToken('target@example.com');
+    const { invitationId } = await createInvite('target@example.com');
     const staffId = await createUser('staffer@example.com', businessId, 'staff');
     signIn(staffId, 'staffer@example.com');
     expect(await errorCode(inviteTeamMember({ email: 'z@example.com' }))).toBe('FORBIDDEN_ROLE');
@@ -276,13 +270,13 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     expect(await errorCode(getTeam({}))).toBe('FORBIDDEN_ROLE');
   });
 
-  it('accept: the invited, verified, business-less account joins as staff; the link then stops working', async () => {
+  it('accept: the invited, verified, business-less account joins as staff only once', async () => {
     const { businessId, ownerId } = await createBusiness();
-    const { token, invitationId } = await inviteAndGetToken('joiner@example.com');
+    const { invitationId } = await createInvite('joiner@example.com');
     const joinerId = await createUser('joiner@example.com', null);
     signIn(joinerId, 'Joiner@Example.com');
 
-    const result = await acceptTeamInvite({ token });
+    const result = await acceptTeamInvite({ invitation_id: invitationId });
     expect(result.success).toBe(true);
 
     const user = await pg.query<{ business_id: string; role: string }>('SELECT business_id, role FROM users WHERE id = $1', [joinerId]);
@@ -307,87 +301,86 @@ describe('A1: team invites (PGlite, all migrations)', () => {
       { user_id: ownerId, kind: 'member_joined', urgent: false, email_state: 'pending', title: expect.stringMatching(/ joined your business$/) },
     ]);
 
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('ALREADY_MEMBER');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('ALREADY_MEMBER');
     const otherId = await createUser('joiner2@example.com', null);
     signIn(otherId, 'joiner@example.com');
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('INVITE_USED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('INVITE_USED');
   });
 
-  it('accept refuses wrong e-mail, unverified e-mail, an account with a business, bad tokens', async () => {
+  it('accept refuses wrong e-mail, unverified e-mail, an account with a business, invalid selectors and old token arguments', async () => {
     await createBusiness();
-    const { token } = await inviteAndGetToken('right@example.com');
+    const { invitationId } = await createInvite('right@example.com');
 
     const wrongId = await createUser('wrong@example.com', null);
     signIn(wrongId, 'wrong@example.com');
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('EMAIL_MISMATCH');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('INVITE_NOT_FOUND');
 
     const rightId = await createUser('right@example.com', null);
     signIn(rightId, 'right@example.com', false);
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('EMAIL_NOT_VERIFIED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('EMAIL_NOT_VERIFIED');
 
     const other = await createBusiness();
     await pg.query('UPDATE users SET business_id = $1 WHERE id = $2', [other.businessId, rightId]);
     signIn(rightId, 'right@example.com');
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('ALREADY_IN_BUSINESS');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('ALREADY_IN_BUSINESS');
 
-    expect(await errorCode(acceptTeamInvite({ token: 'A'.repeat(43) }))).toBe('INVITE_NOT_FOUND');
-    expect(await errorCode(acceptTeamInvite({ token: 'short' }))).toBe('VALIDATION_ERROR');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: '00000000-0000-4000-8000-000000000001' }))).toBe('INVITE_NOT_FOUND');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: 'short' }))).toBe('VALIDATION_ERROR');
   });
 
   it('accept refuses expired and cancelled invites', async () => {
     await createBusiness();
-    const expired = await inviteAndGetToken('late@example.com');
-    const cancelled = await inviteAndGetToken('gone@example.com');
+    const expired = await createInvite('late@example.com');
+    const cancelled = await createInvite('gone@example.com');
     await revokeTeamInvite({ invitation_id: cancelled.invitationId });
     await pg.query("UPDATE business_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [expired.invitationId]);
 
     signIn(await createUser('late@example.com', null), 'late@example.com');
-    expect(await errorCode(acceptTeamInvite({ token: expired.token }))).toBe('INVITE_EXPIRED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: expired.invitationId }))).toBe('INVITE_EXPIRED');
     signIn(await createUser('gone@example.com', null), 'gone@example.com');
-    expect(await errorCode(acceptTeamInvite({ token: cancelled.token }))).toBe('INVITE_REVOKED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: cancelled.invitationId }))).toBe('INVITE_REVOKED');
   });
 
   it('a plan downgrade after the invite blocks the join (nobody is removed)', async () => {
     const { businessId } = await createBusiness('essentials');
-    const { token } = await inviteAndGetToken('downgraded@example.com');
+    const { invitationId } = await createInvite('downgraded@example.com');
     await pg.query("UPDATE businesses SET subscription_plan = 'free', subscription_status = 'expired' WHERE id = $1", [businessId]);
 
     signIn(await createUser('downgraded@example.com', null), 'downgraded@example.com');
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('TEAM_PLAN_REQUIRED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('TEAM_PLAN_REQUIRED');
   });
 
   it('two accepts of the same invite at once: exactly one joins', async () => {
     await createBusiness();
-    const { token } = await inviteAndGetToken('race@example.com');
+    const { invitationId } = await createInvite('race@example.com');
     signIn(await createUser('race@example.com', null), 'race@example.com');
-    const results = await Promise.all([acceptTeamInvite({ token }), acceptTeamInvite({ token })]);
+    const results = await Promise.all([acceptTeamInvite({ invitation_id: invitationId }), acceptTeamInvite({ invitation_id: invitationId })]);
     expect(results.filter((r) => r.success)).toHaveLength(1);
   });
 
-  it('resend rotates the token (old link dies), restarts the window, and has a cooldown', async () => {
+  it('resend renews the existing invitation, keeps the generic URL, and has a cooldown', async () => {
     await createBusiness();
-    const { token: oldToken, invitationId } = await inviteAndGetToken('resend@example.com');
-    await pg.query("UPDATE business_invitations SET updated_at = now() - interval '5 minutes' WHERE id = $1", [invitationId]);
+    const { invitationId } = await createInvite('resend@example.com');
+    await pg.query("UPDATE business_invitations SET updated_at = now() - interval '5 minutes', expires_at = now() - interval '1 minute' WHERE id = $1", [invitationId]);
 
     const resent = await resendTeamInvite({ invitation_id: invitationId });
     expect(resent.success).toBe(true);
     if (!resent.success) return;
-    const newToken = tokenFromUrl(resent.data.inviteUrl);
-    expect(newToken).not.toBe(oldToken);
+    expect(resent.data.invitationId).toBe(invitationId);
+    expect(resent.data.inviteUrl).toBe('https://test.app/invite');
+    expect(new Date(resent.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
     expect(await errorCode(resendTeamInvite({ invitation_id: invitationId }))).toBe('RESEND_COOLDOWN');
 
     signIn(await createUser('resend@example.com', null), 'resend@example.com');
-    expect(await errorCode(acceptTeamInvite({ token: oldToken }))).toBe('INVITE_NOT_FOUND');
-    expect(await errorCode(acceptTeamInvite({ token: newToken }))).toBe('OK');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('OK');
   });
 
-  it('re-inviting after expiry reuses the same row with a new token', async () => {
+  it('re-inviting after expiry reuses the same row with a new expiry', async () => {
     const { businessId } = await createBusiness();
-    const first = await inviteAndGetToken('again@example.com');
+    const first = await createInvite('again@example.com');
     await pg.query("UPDATE business_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [first.invitationId]);
-    const second = await inviteAndGetToken('again@example.com');
+    const second = await createInvite('again@example.com');
     expect(second.invitationId).toBe(first.invitationId);
-    expect(second.token).not.toBe(first.token);
     const count = await pg.query<{ n: number }>('SELECT count(*)::int AS n FROM business_invitations WHERE business_id = $1', [businessId]);
     expect(count.rows[0]?.n).toBe(1);
   });
@@ -413,7 +406,7 @@ describe('A1: team invites (PGlite, all migrations)', () => {
 
   it('owner cannot touch another business\'s invites or members', async () => {
     const a = await createBusiness();
-    const { invitationId } = await inviteAndGetToken('cross@example.com');
+    const { invitationId } = await createInvite('cross@example.com');
     const staffA = await createUser('staffa@example.com', a.businessId, 'staff');
     await createBusiness(); // signs in owner B
     expect(await errorCode(revokeTeamInvite({ invitation_id: invitationId }))).toBe('NOT_FOUND');
@@ -424,7 +417,7 @@ describe('A1: team invites (PGlite, all migrations)', () => {
   it('getTeam lists members, open/expired invites and seats, never token hashes', async () => {
     const { businessId } = await createBusiness('essentials');
     await createUser('member@example.com', businessId, 'staff');
-    const { invitationId } = await inviteAndGetToken('pending@example.com');
+    const { invitationId } = await createInvite('pending@example.com');
 
     const result = await getTeam({});
     expect(result.success).toBe(true);
@@ -442,28 +435,43 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     expect(downgraded.success && downgraded.data.seats.overLimit).toBe(true);
   });
 
-  it('remembered invite after login: one-shot, and only while the invite is still open', async () => {
-    await createBusiness();
-    const open = await inviteAndGetToken('cookie-open@example.com');
-    const gone = await inviteAndGetToken('cookie-gone@example.com');
-    await revokeTeamInvite({ invitation_id: gone.invitationId });
-
-    state.cookieJar.set(PENDING_INVITE_COOKIE, open.token);
-    expect(await takePendingInvitePath()).toBe(`/invite/${open.token}`);
-    expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false); // consumed
-    expect(await takePendingInvitePath()).toBeNull(); // second login goes to the dashboard
-
-    state.cookieJar.set(PENDING_INVITE_COOKIE, gone.token);
-    expect(await takePendingInvitePath()).toBeNull(); // cancelled invite never hijacks a login
+  it('uses a one-shot fixed return path and discards an old token cookie', async () => {
+    state.cookieJar.set(PENDING_INVITE_COOKIE, PENDING_INVITE_MARKER);
+    expect(await takePendingInvitePath()).toBe('/invite');
     expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false);
+    expect(await takePendingInvitePath()).toBeNull();
 
-    state.cookieJar.set(PENDING_INVITE_COOKIE, '../../dashboard');
-    expect(await takePendingInvitePath()).toBeNull(); // junk is ignored (no open redirect)
+    state.cookieJar.set(PENDING_INVITE_COOKIE, 'A'.repeat(43));
+    expect(await takePendingInvitePath()).toBeNull();
+    expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false);
+  });
 
-    state.cookieJar.set(PENDING_INVITE_COOKIE, open.token);
-    signIn(await createUser('cookie-open@example.com', null), 'cookie-open@example.com');
-    expect(await errorCode(acceptTeamInvite({ token: open.token }))).toBe('OK');
-    expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false); // accept clears it too
+  it('lists only pending unexpired invitations for the signed-in verified address across businesses', async () => {
+    await createBusiness('professional');
+    const first = await createInvite('inbox@example.com');
+    const unrelated = await createInvite('someone-else@example.com');
+
+    await createBusiness('professional');
+    const second = await createInvite('inbox@example.com');
+
+    await createBusiness('professional');
+    const expired = await createInvite('inbox@example.com');
+    await pg.query("UPDATE business_invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", [expired.invitationId]);
+
+    await createBusiness('professional');
+    const revoked = await createInvite('inbox@example.com');
+    expect(await errorCode(revokeTeamInvite({ invitation_id: revoked.invitationId }))).toBe('OK');
+
+    state.session = null;
+    expect(await listMyPendingInvites()).toEqual([]);
+    const id = await createUser('inbox@example.com', null);
+    signIn(id, 'Inbox@Example.com', false);
+    expect(await listMyPendingInvites()).toEqual([]);
+    signIn(id, 'Inbox@Example.com');
+    const items = await listMyPendingInvites();
+    expect(items.map((item) => item.id).sort()).toEqual([first.invitationId, second.invitationId].sort());
+    expect(JSON.stringify(items)).not.toMatch(/token_hash|inbox@example/);
+    expect(await errorCode(acceptTeamInvite({ invitation_id: unrelated.invitationId }))).toBe('INVITE_NOT_FOUND');
   });
 
   it('the database itself rejects malformed invite rows', async () => {

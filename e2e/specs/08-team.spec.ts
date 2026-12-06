@@ -38,7 +38,7 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     const teamSettings = new TeamSettingsPage(ownerPage);
     await teamSettings.goto();
     const inviteUrl = await teamSettings.sendInvite(staffEmail);
-    expect(inviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+    expect(inviteUrl).toBe(new URL('/invite', inviteUrl).href);
     const invitePath = new URL(inviteUrl).pathname;
 
     // ── 2. New person: open link, sign up, (verify), join ────────────────────
@@ -49,9 +49,12 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     const staffPage = await staffContext.newPage();
     const authModal = new AuthModal(staffPage);
 
-    await gotoApp(staffPage, invitePath);
-    await expect(staffPage.getByRole('heading', { name: /^Join / })).toBeVisible({ timeout: 15_000 });
-    await staffPage.getByRole('link', { name: 'Create an account' }).click();
+    const legacyResponse = await gotoApp(staffPage, invitePath + '/legacy-placeholder');
+    await expect(staffPage).toHaveURL(/\/invite$/);
+    expect(legacyResponse?.headers()['referrer-policy']).toBe('no-referrer');
+    expect(legacyResponse?.headers()['cache-control']).toContain('no-store');
+    await expect(staffPage.getByRole('heading', { name: 'Team invitations' })).toBeVisible({ timeout: 15_000 });
+    await staffPage.getByRole('link', { name: 'Create account' }).click();
     await expect(authModal.modalDialog).toBeVisible({ timeout: 15_000 });
     await authModal.fillSignup({ ownerName: staffName, email: staffEmail, password: staffPassword });
     await authModal.submitSignup();
@@ -67,7 +70,7 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     }
 
     // Login / sign-up must return to the remembered invite, not the dashboard.
-    await waitForAppUrl(staffPage, /\/invite\/[A-Za-z0-9_-]{43}/, 30_000);
+    await waitForAppUrl(staffPage, /\/invite$/, 30_000);
     await staffPage.getByRole('button', { name: /^Join / }).click();
     await waitForAppUrl(staffPage, /\/dashboard/, 30_000);
 

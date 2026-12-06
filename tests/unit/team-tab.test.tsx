@@ -162,7 +162,7 @@ describe('Team Tab Components (A2-TEAM-UI)', () => {
         email: 'staff@example.com',
         expiresAt: '2026-11-20T10:00:00.000Z',
         emailSent: false,
-        inviteUrl: 'https://example.com/invite/token123',
+        inviteUrl: 'https://example.com/invite',
       };
       const html = renderToStaticMarkup(
         React.createElement(InviteLinkPanel, {
@@ -172,11 +172,11 @@ describe('Team Tab Components (A2-TEAM-UI)', () => {
         })
       );
       expect(html).toContain("We couldn&#x27;t send the e-mail. Share this link with staff@example.com instead.");
-      expect(html).toContain('https://example.com/invite/token123');
+      expect(html).toContain('https://example.com/invite');
     });
 
     it('contains WhatsApp href with encoded invite URL and business name', () => {
-      const inviteUrl = 'https://example.com/invite/tokenABC';
+      const inviteUrl = 'https://example.com/invite';
       const result: InviteLinkResult = {
         invitationId: 'inv_456',
         email: 'staff2@example.com',
@@ -197,7 +197,7 @@ describe('Team Tab Components (A2-TEAM-UI)', () => {
     });
 
     it('formats WhatsApp message specifically for accountant role', () => {
-      const inviteUrl = 'https://example.com/invite/caToken';
+      const inviteUrl = 'https://example.com/invite';
       const result: InviteLinkResult = {
         invitationId: 'inv_ca',
         email: 'ca@example.com',

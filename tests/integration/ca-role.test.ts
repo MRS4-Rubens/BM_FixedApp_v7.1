@@ -123,12 +123,6 @@ async function applyMigrations(pg: PGlite): Promise<void> {
   }
 }
 
-function tokenFromUrl(url: string): string {
-  const token = url.split('/invite/')[1];
-  if (!token) throw new Error(`no token in ${url}`);
-  return token;
-}
-
 describe('B1: accountant role (PGlite, all migrations)', () => {
   let pg: PGlite;
   let seq = 0;
@@ -186,10 +180,10 @@ describe('B1: accountant role (PGlite, all migrations)', () => {
     state.session = { email, emailVerified };
   }
 
-  async function inviteAndGetToken(email: string, role: 'staff' | 'accountant' = 'staff'): Promise<{ token: string; invitationId: string }> {
+  async function createInvite(email: string, role: 'staff' | 'accountant' = 'staff'): Promise<{ invitationId: string }> {
     const result = await inviteTeamMember({ email, role });
     if (!result.success) throw new Error(`invite failed: ${result.error.code}`);
-    return { token: tokenFromUrl(result.data.inviteUrl), invitationId: result.data.invitationId };
+    return { invitationId: result.data.invitationId };
   }
 
   async function errorCode(promise: Promise<{ success: boolean; error?: { code?: string } }>): Promise<string> {
@@ -210,10 +204,10 @@ describe('B1: accountant role (PGlite, all migrations)', () => {
 
   it('a CA joins as accountant, can read, and is refused every data change (server-side)', async () => {
     const { businessId } = await createBusiness('professional');
-    const { token } = await inviteAndGetToken('ca.join@firm.test', 'accountant');
+    const { invitationId } = await createInvite('ca.join@firm.test', 'accountant');
     const caId = await createUser('ca.join@firm.test', null);
     signIn(caId, 'ca.join@firm.test');
-    expect(await errorCode(acceptTeamInvite({ token }))).toBe('OK');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: invitationId }))).toBe('OK');
 
     const row = await pg.query<{ business_id: string; role: string }>('SELECT business_id, role FROM users WHERE id = $1', [caId]);
     expect(row.rows[0]).toEqual({ business_id: businessId, role: 'accountant' });
@@ -276,7 +270,7 @@ describe('B1: accountant role (PGlite, all migrations)', () => {
   it('after leaving Professional: an existing CA keeps read access, but a pending CA invite cannot be used or resent', async () => {
     const { businessId, ownerId, ownerEmail } = await createBusiness('professional');
     const existingCa = await createUser('ca.existing@firm.test', businessId, 'accountant');
-    const pending = await inviteAndGetToken('ca.pending@firm.test', 'accountant');
+    const pending = await createInvite('ca.pending@firm.test', 'accountant');
     await pg.query("UPDATE business_invitations SET updated_at = now() - interval '5 minutes' WHERE id = $1", [pending.invitationId]);
     await pg.query("UPDATE businesses SET subscription_plan = 'essentials' WHERE id = $1", [businessId]);
 
@@ -286,7 +280,7 @@ describe('B1: accountant role (PGlite, all migrations)', () => {
     expect(await errorCode(listCustomers({}))).toBe('OK');
 
     signIn(await createUser('ca.pending@firm.test', null), 'ca.pending@firm.test');
-    expect(await errorCode(acceptTeamInvite({ token: pending.token }))).toBe('ACCOUNTANT_PLAN_REQUIRED');
+    expect(await errorCode(acceptTeamInvite({ invitation_id: pending.invitationId }))).toBe('ACCOUNTANT_PLAN_REQUIRED');
 
     signIn(ownerId, ownerEmail);
   });

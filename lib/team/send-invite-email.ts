@@ -6,16 +6,16 @@ import { TeamInviteEmail } from '@/lib/email/templates/team-invite-email';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { logError } from '@/lib/actions/_shared/logger';
 import { toLoggableError } from '@/lib/actions/_shared/action-error-mapping';
-import { buildInvitePath } from '@/lib/team/invite-format';
+import { INVITE_PATH } from '@/lib/team/invite-format';
 import type { InvitableRole } from '@/lib/db/domain-values';
 
-export function buildInviteUrl(token: string): string {
-  return `${getAppEnv().NEXT_PUBLIC_APP_URL}${buildInvitePath(token)}`;
+export function buildInviteUrl(): string {
+  return new URL(INVITE_PATH, getAppEnv().NEXT_PUBLIC_APP_URL).toString();
 }
 
 /**
  * Sends the invite e-mail. Never throws: the invite row is already committed, and the owner can still share the
- * returned link or press Resend. The raw token is never logged.
+ * generic invitations page or press Resend.
  */
 export async function sendTeamInviteEmail(input: {
   readonly to: string;

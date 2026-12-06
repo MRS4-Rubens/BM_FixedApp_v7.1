@@ -10,11 +10,7 @@ import {
   type InvitableRole,
 } from '../domain-values';
 
-/**
- * Team invitations (feature A). One row per invite; resending rotates the token on the same row.
- * Only a SHA-256 hash of the token is stored, so a database leak cannot be turned into working invite links.
- * `email` is stored lower-cased and trimmed (see lib/team/invite-token.ts normaliseInviteEmail).
- */
+/** Invitations are scoped to the normalized recipient email. token_hash is retained for schema compatibility. */
 export const businessInvitations = pgTable('business_invitations', {
   id: uuid('id').primaryKey().defaultRandom(),
   business_id: uuid('business_id').notNull().references(() => businesses.id),
