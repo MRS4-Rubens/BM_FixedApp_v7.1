@@ -54,6 +54,7 @@ vi.mock('next/headers', () => ({
       const value = state.cookieJar.get(name);
       return value === undefined ? undefined : { name, value };
     },
+    has: (name: string) => state.cookieJar.has(name),
     delete: (name: string) => {
       state.cookieJar.delete(name);
     },
@@ -95,7 +96,7 @@ import { removeTeamMember } from '@/lib/actions/team/remove-team-member';
 import { acceptTeamInvite } from '@/lib/actions/team/accept-team-invite';
 import { getTeam } from '@/lib/actions/team/get-team';
 import { listMyPendingInvites } from '@/lib/team/list-my-invites';
-import { PENDING_INVITE_COOKIE, PENDING_INVITE_MARKER, takePendingInvitePath } from '@/lib/team/pending-invite-cookie';
+import { LEGACY_PENDING_INVITE_COOKIE, PENDING_INVITE_COOKIE, PENDING_INVITE_MARKER, takePendingInvitePath } from '@/lib/team/pending-invite-cookie';
 
 const DRIZZLE_DIR = join(process.cwd(), 'drizzle');
 
@@ -441,9 +442,14 @@ describe('A1: team invites (PGlite, all migrations)', () => {
     expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false);
     expect(await takePendingInvitePath()).toBeNull();
 
-    state.cookieJar.set(PENDING_INVITE_COOKIE, 'A'.repeat(43));
+    state.cookieJar.set(LEGACY_PENDING_INVITE_COOKIE, 'legacy-placeholder');
     expect(await takePendingInvitePath()).toBeNull();
-    expect(state.cookieJar.has(PENDING_INVITE_COOKIE)).toBe(false);
+    expect(state.cookieJar.has(LEGACY_PENDING_INVITE_COOKIE)).toBe(false);
+
+    state.cookieJar.set(LEGACY_PENDING_INVITE_COOKIE, 'legacy-placeholder');
+    state.cookieJar.set(PENDING_INVITE_COOKIE, PENDING_INVITE_MARKER);
+    expect(await takePendingInvitePath()).toBe('/invite');
+    expect(state.cookieJar.size).toBe(0);
   });
 
   it('lists only pending unexpired invitations for the signed-in verified address across businesses', async () => {

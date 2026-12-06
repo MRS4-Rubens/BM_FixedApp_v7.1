@@ -54,6 +54,7 @@ vi.mock('next/headers', () => ({
       const value = state.cookieJar.get(name);
       return value === undefined ? undefined : { name, value };
     },
+    has: (name: string) => state.cookieJar.has(name),
     delete: (name: string) => {
       state.cookieJar.delete(name);
     },

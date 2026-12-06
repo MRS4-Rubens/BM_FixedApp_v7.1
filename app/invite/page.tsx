@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { getRequestSession } from '@/lib/auth/request-session';
 import { getCurrentAppUser } from '@/lib/auth/session';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { listMyPendingInvites } from '@/lib/team/list-my-invites';
+import { LEGACY_PENDING_INVITE_COOKIE } from '@/lib/team/pending-invite-cookie';
 import { businessDisplayName } from '@/lib/team/team-db';
 import { AcceptInviteButton, SwitchAccountButton } from './invite-actions';
 
@@ -14,6 +17,10 @@ export const metadata: Metadata = {
 };
 
 export default async function InvitePage() {
+  if ((await cookies()).has(LEGACY_PENDING_INVITE_COOKIE)) {
+    redirect('/invite/clear-legacy');
+  }
+
   const user = (await getRequestSession())?.data?.user;
   const appUser = user?.emailVerified === true && user.email ? await getCurrentAppUser() : null;
   const invites = appUser && !appUser.business_id ? await listMyPendingInvites() : [];

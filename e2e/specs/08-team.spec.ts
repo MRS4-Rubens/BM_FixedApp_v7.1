@@ -49,13 +49,34 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     const staffPage = await staffContext.newPage();
     const authModal = new AuthModal(staffPage);
 
+    const legacyCookie = {
+      name: 'bm_pending_invite',
+      value: 'legacy-placeholder',
+      domain: new URL(inviteUrl).hostname,
+      path: '/',
+      httpOnly: true,
+    };
+
+    for (const path of [invitePath, invitePath + '/legacy-placeholder/continue']) {
+      await staffContext.addCookies([legacyCookie]);
+      await gotoApp(staffPage, path);
+      await expect(staffPage).toHaveURL(/\/invite$/);
+      expect((await staffContext.cookies()).some(({ name }) => name === legacyCookie.name)).toBe(false);
+    }
+
+    await staffContext.addCookies([legacyCookie]);
     const legacyResponse = await gotoApp(staffPage, invitePath + '/legacy-placeholder');
+    expect((await staffContext.cookies()).some(({ name }) => name === legacyCookie.name)).toBe(false);
     await expect(staffPage).toHaveURL(/\/invite$/);
     expect(legacyResponse?.headers()['referrer-policy']).toBe('no-referrer');
     expect(legacyResponse?.headers()['cache-control']).toContain('no-store');
     await expect(staffPage.getByRole('heading', { name: 'Team invitations' })).toBeVisible({ timeout: 15_000 });
+    await staffContext.addCookies([legacyCookie]);
     await staffPage.getByRole('link', { name: 'Create account' }).click();
     await expect(authModal.modalDialog).toBeVisible({ timeout: 15_000 });
+    const authCookies = await staffContext.cookies();
+    expect(authCookies.some(({ name }) => name === legacyCookie.name)).toBe(false);
+    expect(authCookies.find(({ name }) => name === 'bm_invite_return')?.value).toBe('open');
     await authModal.fillSignup({ ownerName: staffName, email: staffEmail, password: staffPassword });
     await authModal.submitSignup();
 

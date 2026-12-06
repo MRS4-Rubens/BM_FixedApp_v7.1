@@ -7,7 +7,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 
 import { RouteErrorView } from '@/components/app/route-error-view';
-import InviteRouteError from '@/app/invite/[token]/error';
+import InviteRouteError from '@/app/invite/error';
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
