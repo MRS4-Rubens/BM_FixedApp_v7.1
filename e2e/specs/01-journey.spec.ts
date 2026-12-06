@@ -42,6 +42,9 @@ test.describe('01 - Full Core Journey (Serial Desktop)', () => {
     const env = loadE2eEnv(process.env);
     // ── Step 1: Signup and Email Verification ────────────────────────────────
     await test.step('Step 1: Signup and verification', async () => {
+      const passwordlessResponse = await page.request.post('/api/auth/sign-in/email-otp', { data: {} });
+      expect(passwordlessResponse.status()).toBe(404);
+
       await authModal.openSignup();
       await authModal.fillSignup({
         ownerName: identity.ownerName,
