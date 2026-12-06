@@ -5,6 +5,7 @@ import { headers } from 'next/headers';
 import { auth } from '@/lib/auth/server';
 import { ensureAppUser } from '@/lib/auth/ensure-app-user';
 import { enforceLoginRateLimit, rateLimitUserMessage } from '@/lib/auth/auth-rate-limit';
+import { loginChallengeMessage, verifyLoginChallenge } from '@/lib/auth/login-challenge';
 import { getClientIp } from '@/lib/rate-limit/upstash';
 import {
   extractAuthErrorMessage,
@@ -30,7 +31,11 @@ export async function loginAction(
     return { error: firstIssue };
   }
 
-  // 2. Enforce shared rate limiting (fail-open)
+  // Unverified attempts must not spend an account's login quota.
+  const challenge = await verifyLoginChallenge(readFormString(formData, 'loginChallengeToken'));
+  if (challenge !== 'allowed') return { error: loginChallengeMessage(challenge) };
+
+  // 2. Enforce login rate limiting (fail-open)
   const ip = getClientIp(await headers());
   const limit = await enforceLoginRateLimit({ ip, email: parsed.data.email });
   if (!limit.allowed) {

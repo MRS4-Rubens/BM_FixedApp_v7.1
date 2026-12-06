@@ -167,15 +167,16 @@ Actions with distinct risk profiles declare an explicit `rateLimit` option in `c
 *Opt-Out*: Actions may pass `rateLimit: false` to disable rate limiting entirely if explicitly justified (e.g., purely internal read-only sub-actions).
 
 ### 3. Client IP Trust & Determination
-`getClientIp(headersList)` resolves the real client IP using strict trust ordering:
-1. **`cf-connecting-ip`**: set by Cloudflare's edge (Render runs behind Cloudflare) to the visitor's address; a value sent by the visitor is overwritten, so it cannot be faked.
-2. **`x-forwarded-for`**: otherwise the **right-most public** entry. Internal hops (private, loopback, link-local, CGNAT, IPv6 ULA) such as Render's own `10.x` load balancer are skipped, and client-supplied left-most entries are never preferred over an address a proxy added. If every entry is internal (local development), the right-most one is used.
-3. **Fallback**: Returns `'unknown'` if no valid IP entry is found or headers are absent. Never throws.
+`getClientIp(headersList)` uses one server-selected ingress policy. On Render, set the server-only `TRUSTED_CLIENT_IP_INGRESS=render-public` only after verifying every reachable path passes through the trusted public ingress and that ingress replaces the caller's `CF-Connecting-IP`. Confirm the policy before releasing, especially when adding a custom proxy, changing the Render service tier, or enabling private traffic. Next.js request headers alone cannot verify the immediate peer.
 
-`x-vercel-forwarded-for` and `true-client-ip` are **not** trusted: on Render a visitor can send them unchanged (SEC-01). Measured 2026-11-22 on the Render TEST service: the right-most `x-forwarded-for` entry was Render's private proxy, so before SEC-01 every visitor shared one rate-limit bucket.
+With the verified policy enabled, a single valid `CF-Connecting-IP` is normalized before use. Lists, local addresses, pseudo-IPv4 and the shared Cloudflare Worker address fall back to `'unknown'`. `X-Forwarded-For`, `True-Client-IP` and other forwarding hints never select a rate-limit bucket. With no opt-in, all forwarded identity is ignored.
 
 ### 4. Unknown IP Rule
-Public endpoints rate-limited per IP (such as `/api/business/[id]/logo`) skip rate limiting when the IP resolves to `'unknown'`. This avoids grouping all unidentifiable clients into a single global bucket that could lead to accidental denial-of-service for legitimate users.
+When the visitor IP is unknown, email sign-in uses the account email counter after the bounded body read. Sign-in requests without a usable email and other IP-limited operations, including public logo requests, use a shared fallback. Check those shared limits before release. People behind the same router can share a verified IP counter while login and recovery keep their separate email counters and authenticated actions keep their user counters.
+
+On Render, password sign-in also requires a Cloudflare Turnstile proof through both the login Server Action and the public Auth route. The server checks the `login` action, the hostname from `NEXT_PUBLIC_APP_URL`, and atomic one-time use in Redis. The verification request sends the widget secret and proof only. The public Auth route reads the proof from `X-Login-Challenge-Token` and strips it before forwarding to Neon Auth. The proof header and form field names match the existing telemetry redaction rule for token fields.
+
+Before releasing this change to Render, verify the browser flow on a disposable service. Set the widget hostname to match its app URL, `NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY` at build time, and `LOGIN_TURNSTILE_SECRET_KEY` privately on the server. Render builds require both keys so a missing configuration cannot roll out. With neither key on non-Render CI, ordinary runner tests keep their own isolated path. Dedicated auth tests mock the verifier and replay store.
 
 ### 5. Timeout-as-Outage Rule
 `checkRateLimit` catches Upstash's default silent-allow behavior on timeout (`reason === 'timeout'`) and throws an explicit error (`Rate limiter timed out`). This ensures that `enforceRateLimit` treats timeouts as service outages and strictly executes the action's chosen `outage` policy (`fail-open` or `fail-closed`). Limiters enforce a 2000 ms timeout (`timeout: 2000`).
@@ -183,7 +184,7 @@ Public endpoints rate-limited per IP (such as `/api/business/[id]/logo`) skip ra
 ### 6. Public Asset Limiting (`/api/business/[id]/logo`)
 The public logo image route is protected by `publicAssetLimiter`:
 - **Ceiling**: 300 requests per 60 seconds per IP.
-- **Policy**: `fail-open`, skipped on `'unknown'` IP.
+- **Policy**: Requests with an unknown visitor IP use the shared `logo:unknown` bucket. The limiter fails open if Redis is unavailable.
 - **Headers**: 429 and 503 responses carry `Retry-After: <seconds>` and `Cache-Control: no-store` to prevent caching of rejection responses.
 
 ### 7. How to Add a New Limiter

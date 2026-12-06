@@ -82,6 +82,9 @@ export async function enforceLoginRateLimit(
   args: { ip: string; email: string | null },
   limiters?: AuthLimiters,
 ): Promise<AuthRateLimitResult> {
+  if (args.ip === 'unknown' && args.email) {
+    return enforceAuthEmailRateLimit('login', args.email, limiters);
+  }
   const ip = await enforceAuthIpRateLimit('login', args.ip, limiters);
   return ip.allowed ? enforceAuthEmailRateLimit('login', args.email, limiters) : ip;
 }

@@ -99,14 +99,15 @@ describe('GET /api/business/[id]/logo (SEC-005, PERF-003)', () => {
     expect(res.headers.get('Content-Type')).toBe('image/png');
   });
 
-  it('unknown IP skips the rate limiter', async () => {
+  it('unknown IP uses a shared rate-limit bucket', async () => {
     mockGetClientIp.mockReturnValue('unknown');
-    const spy = vi.spyOn(enforceModule, 'enforceRateLimit');
+    mockCheckRateLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 25 });
     const req = new NextRequest(`http://localhost:3000/api/business/${VALID_ID}/logo?k=${encodeURIComponent(CURRENT_KEY)}`);
     const res = await GET(req, { params: Promise.resolve({ id: VALID_ID }) });
 
-    expect(res.status).toBe(200);
-    expect(spy).not.toHaveBeenCalled();
+    expect(res.status).toBe(429);
+    expect(mockCheckRateLimit).toHaveBeenCalledWith(expect.anything(), 'logo:unknown');
+    expect(mockSelect).not.toHaveBeenCalled();
   });
 
   it('a thrown storage error returns 500 and calls logError', async () => {

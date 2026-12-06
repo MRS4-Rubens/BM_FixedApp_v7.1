@@ -12,6 +12,7 @@ export type SecurityHeaderOptions = {
   isProduction: boolean;
   sentryDsn?: string | undefined;
   storageEndpoint?: string | undefined;
+  loginChallengeEnabled?: boolean;
 };
 
 export type ParsedSentryDsn = {

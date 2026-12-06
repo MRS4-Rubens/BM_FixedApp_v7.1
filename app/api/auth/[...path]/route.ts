@@ -3,9 +3,11 @@ import { classifyAuthRoute } from '@/lib/auth/auth-path';
 import {
   enforceAuthEmailRateLimit,
   enforceAuthIpRateLimit,
+  enforceLoginRateLimit,
   type AuthRateLimitResult,
 } from '@/lib/auth/auth-rate-limit';
 import { getClientIp } from '@/lib/rate-limit/upstash';
+import { loginChallengeMessage, verifyLoginChallenge } from '@/lib/auth/login-challenge';
 
 // All Neon Auth API calls (sign-in, sign-up, session refresh, …) are served by this single catch-all.
 // AUTH-002: state-changing auth calls are rate-limited HERE (the identity boundary), not only in the UI Server Actions.
@@ -15,6 +17,7 @@ type PostResult = ReturnType<(typeof handlers)['POST']>;
 
 const MAX_AUTH_BODY_BYTES = 16 * 1024;
 const AUTH_BODY_READ_TIMEOUT_MS = 15_000;
+const LOGIN_CHALLENGE_HEADER = 'x-login-challenge-token';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -116,21 +119,43 @@ export async function POST(...[request, context]: PostArgs): PostResult {
   // Match the same decoded catch-all segments that the Neon handler uses.
   const { path } = await context.params;
   const kind = classifyAuthRoute(request.method, '/api/auth/' + path.join('/'));
-  if (kind !== null) {
-    const ip = await enforceAuthIpRateLimit(kind, getClientIp(request.headers));
+  const visitorIp = kind === null ? 'unknown' : getClientIp(request.headers);
+  // Email sign-in can use the account's own counter when an IP cannot be verified.
+  // Keep the pre-read counter for other sign-in methods and for verified IPs.
+  const useEmailFallback = kind === 'login' && visitorIp === 'unknown' &&
+    path.length === 2 && path[0]?.toLowerCase() === 'sign-in' && path[1]?.toLowerCase() === 'email';
+  if (kind !== null && !useEmailFallback) {
+    const ip = await enforceAuthIpRateLimit(kind, visitorIp);
     if (!ip.allowed) return blockedResponse(ip);
   }
 
   const body = await readAuthBody(request);
   if (body instanceof Response) return body;
+  if (request.signal.aborted) return unreadableBody();
+
+  if (kind === 'login') {
+    const challenge = await verifyLoginChallenge(request.headers.get(LOGIN_CHALLENGE_HEADER));
+    if (challenge !== 'allowed') {
+      const unavailable = challenge === 'unavailable';
+      return Response.json({
+        message: loginChallengeMessage(challenge),
+        code: unavailable ? 'LOGIN_CHALLENGE_UNAVAILABLE' : 'LOGIN_CHALLENGE_REQUIRED',
+      }, { status: unavailable ? 503 : 403 });
+    }
+  }
 
   if (kind === 'login' || kind === 'recovery') {
-    const email = await enforceAuthEmailRateLimit(kind, readEmailFromBody(body, request.headers));
-    if (!email.allowed) return blockedResponse(email);
+    const email = readEmailFromBody(body, request.headers);
+    const limit = useEmailFallback
+      ? await enforceLoginRateLimit({ ip: visitorIp, email })
+      : await enforceAuthEmailRateLimit(kind, email);
+    if (!limit.allowed) return blockedResponse(limit);
   }
 
   if (request.signal.aborted) return unreadableBody();
 
-  // Replay the original bytes and preserve the URL, headers and cancellation signal.
-  return handlers.POST(body === null ? request : new Request(request, { body }), context);
+  // Replay the original bytes and preserve the URL and signal. The challenge is for this app only.
+  const headers = new Headers(request.headers);
+  headers.delete(LOGIN_CHALLENGE_HEADER);
+  return handlers.POST(new Request(request, { body, headers }), context);
 }
