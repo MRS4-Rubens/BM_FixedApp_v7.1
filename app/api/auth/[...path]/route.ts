@@ -118,7 +118,13 @@ export const GET = handlers.GET;
 export async function POST(...[request, context]: PostArgs): PostResult {
   // Match the same decoded catch-all segments that the Neon handler uses.
   const { path } = await context.params;
-  const kind = classifyAuthRoute(request.method, '/api/auth/' + path.join('/'));
+  const authPath = '/api/auth/' + path.join('/');
+  const endpoint = new URL(authPath, request.url).pathname.replace(/\/+$/, '').toLowerCase();
+  // Block passwordless email-code sign-in without blocking sign-up verification.
+  if (endpoint === '/api/auth/sign-in/email-otp') {
+    return new Response(null, { status: 404 });
+  }
+  const kind = classifyAuthRoute(request.method, authPath);
   const visitorIp = kind === null ? 'unknown' : getClientIp(request.headers);
   // Email sign-in can use the account's own counter when an IP cannot be verified.
   // Keep the pre-read counter for other sign-in methods and for verified IPs.

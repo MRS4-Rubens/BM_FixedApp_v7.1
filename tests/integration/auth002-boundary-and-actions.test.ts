@@ -552,6 +552,28 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       expect(blockedRes.status).toBe(429);
     });
 
+    it('returns 404 for passwordless email-code sign-in without forwarding', async () => {
+      const request = new Request('https://example.test/api/auth/sign-in/email-otp', { method: 'POST' });
+      const response = await POST(request, { params: Promise.resolve({ path: ['sign-in', 'email-otp'] }) });
+
+      expect(response.status).toBe(404);
+      expect(state.forwarded).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'email-otp/send-verification-otp',
+      'email-otp/verify-email',
+      'request-password-reset',
+      'reset-password',
+    ])('still forwards the %s request', async (endpoint) => {
+      const url = 'https://example.test/api/auth/' + endpoint;
+      const request = new Request(url, { method: 'POST' });
+      const response = await POST(request, { params: Promise.resolve({ path: endpoint.split('/') }) });
+
+      expect(response.status).toBe(200);
+      expect(state.forwarded).toHaveBeenCalledOnce();
+    });
+
     it('forwards sign-out from a framework-wrapped request', async () => {
       const url = 'https://example.test/api/auth/sign-out';
       const request = new Proxy(new Request(url, {
