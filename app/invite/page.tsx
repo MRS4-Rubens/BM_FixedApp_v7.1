@@ -19,7 +19,7 @@ export default async function InvitePage() {
   const invites = appUser && !appUser.business_id ? await listMyPendingInvites() : [];
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-4 px-4 py-12">
+    <main className="mx-auto flex min-h-[100dvh] w-full max-w-lg flex-col justify-center gap-4 px-4 py-12">
       <h1 className="font-heading text-2xl font-bold">Team invitations</h1>
       {!user ? (
         <>
