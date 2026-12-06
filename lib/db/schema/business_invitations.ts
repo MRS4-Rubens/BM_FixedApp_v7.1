@@ -10,11 +10,7 @@ import {
   type InvitableRole,
 } from '../domain-values';
 
-/**
- * Team invitations (feature A). One row per invite; resending rotates the token on the same row.
- * Only a SHA-256 hash of the token is stored, so a database leak cannot be turned into working invite links.
- * `email` is stored lower-cased and trimmed (see lib/team/invite-token.ts normaliseInviteEmail).
- */
+/** Invitations are scoped to the normalized recipient email. token_hash is retained for schema compatibility. */
 export const businessInvitations = pgTable('business_invitations', {
   id: uuid('id').primaryKey().defaultRandom(),
   business_id: uuid('business_id').notNull().references(() => businesses.id),
@@ -31,6 +27,9 @@ export const businessInvitations = pgTable('business_invitations', {
   updated_at: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index('business_invitations_business_id_idx').on(table.business_id),
+  index('business_invitations_pending_email_expiry_idx')
+    .on(table.email, table.expires_at)
+    .where(sql`${table.status} = 'pending'`),
   // At most one open invite per email per business (expired-but-pending rows are reused by a re-invite).
   uniqueIndex('business_invitations_one_pending_per_email')
     .on(table.business_id, table.email)

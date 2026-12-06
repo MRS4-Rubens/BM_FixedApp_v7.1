@@ -12,8 +12,8 @@ import { db } from '@/lib/db/client';
 import { setLocalLockTimeout, withTransactionRetry } from '@/lib/db/transaction';
 import { businessInvitations, users } from '@/lib/db/schema';
 import { sensitiveActionLimiter } from '@/lib/rate-limit/upstash';
-import { acceptTeamInviteSchema } from '@/lib/validations/team';
-import { hashInviteToken } from '@/lib/team/invite-token';
+import { teamInvitationIdSchema } from '@/lib/validations/team';
+import { normaliseInviteEmail } from '@/lib/team/invite-format';
 import { evaluateAccept } from '@/lib/team/accept-rules';
 import { evaluateJoin } from '@/lib/team/seats';
 import { evaluateRoleGrant } from '@/lib/team/role-rules';
@@ -26,18 +26,23 @@ import { notifyInTransaction } from '@/lib/notifications/notify';
 /**
  * A signed-in person accepts a team invite (feature A). Runs for accounts WITHOUT a business, so it is
  * classified 'signed-in' (no roles option). Every rule is re-checked inside one transaction that locks the
- * invite row and then the business row (seat check), and the user row is only linked if it is still
+ * business row and then the invitation and user rows, and the user row is only linked if it is still
  * business-less (`business_id IS NULL`), so double clicks, two tabs or a parallel invite can never link an
  * account twice or overfill a plan.
  */
 export const acceptTeamInvite = createAuthenticatedAction(
-  acceptTeamInviteSchema,
+  teamInvitationIdSchema,
   async (input, context) => {
     const session = (await getRequestSession())?.data;
-    const sessionEmail = session?.user?.email ?? null;
-    const emailVerified = session?.user?.emailVerified === true;
+    const sessionEmail = normaliseInviteEmail(session?.user?.email ?? '');
+    if (!sessionEmail || session?.user?.emailVerified !== true) {
+      throw new ActionError('Verify your e-mail address before accepting an invitation.', { code: 'EMAIL_NOT_VERIFIED' });
+    }
     const requestContext = await getAuditRequestContext();
-    const tokenHash = hashInviteToken(input.token);
+    const inviteForThisAccount = and(
+      eq(businessInvitations.id, input.invitation_id),
+      eq(businessInvitations.email, sessionEmail),
+    );
 
     let joined: { businessId: string };
     try {
@@ -50,10 +55,10 @@ export const acceptTeamInvite = createAuthenticatedAction(
           const [target] = await tx
             .select({ business_id: businessInvitations.business_id })
             .from(businessInvitations)
-            .where(eq(businessInvitations.token_hash, tokenHash))
+            .where(inviteForThisAccount)
             .limit(1);
           if (!target) {
-            throw new ActionError('This invite link is not valid. It may have been replaced by a newer invite.', {
+            throw new ActionError('This invitation was not found for your account.', {
               code: 'INVITE_NOT_FOUND',
             });
           }
@@ -71,11 +76,11 @@ export const acceptTeamInvite = createAuthenticatedAction(
             })
             .from(businessInvitations)
             .where(
-              and(eq(businessInvitations.token_hash, tokenHash), eq(businessInvitations.business_id, business.id)),
+              and(inviteForThisAccount, eq(businessInvitations.business_id, business.id)),
             )
             .for('update');
           if (!invite) {
-            throw new ActionError('This invite link is not valid. It may have been replaced by a newer invite.', {
+            throw new ActionError('This invitation was not found for your account.', {
               code: 'INVITE_NOT_FOUND',
             });
           }
@@ -97,7 +102,7 @@ export const acceptTeamInvite = createAuthenticatedAction(
               businessId: invite.business_id,
               acceptedBy: invite.accepted_by,
             },
-            { appUserId: freshUser.id, businessId: freshUser.business_id, sessionEmail, emailVerified },
+            { appUserId: freshUser.id, businessId: freshUser.business_id, sessionEmail, emailVerified: true },
             now,
           );
           if (!decision.ok) {

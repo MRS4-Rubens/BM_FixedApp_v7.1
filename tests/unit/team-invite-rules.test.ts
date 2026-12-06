@@ -1,37 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { generateInviteToken, hashInviteToken } from '@/lib/team/invite-token';
+import { generateInviteStorageHash } from '@/lib/team/invite-token';
 import {
   INVITE_TTL_DAYS,
   computeInviteExpiry,
   isInviteExpired,
-  isWellFormedInviteToken,
-  maskEmail,
   normaliseInviteEmail,
 } from '@/lib/team/invite-format';
 import { evaluateJoin, evaluateNewInvite, seatsUsed } from '@/lib/team/seats';
 import { evaluateAccept, type AcceptingUser, type InviteForAccept } from '@/lib/team/accept-rules';
-import { inviteTeamMemberSchema, acceptTeamInviteSchema } from '@/lib/validations/team';
+import { inviteTeamMemberSchema, teamInvitationIdSchema } from '@/lib/validations/team';
 
 const NOW = new Date('2026-11-16T10:00:00.000Z');
 
 describe('invite tokens', () => {
-  it('generates unique, well-formed 43-char base64url tokens', () => {
-    const tokens = new Set(Array.from({ length: 200 }, () => generateInviteToken()));
-    expect(tokens.size).toBe(200);
-    for (const token of tokens) expect(isWellFormedInviteToken(token)).toBe(true);
-  });
-
-  it('hashes deterministically to 64 hex chars and never equals the token', () => {
-    const token = generateInviteToken();
-    expect(hashInviteToken(token)).toMatch(/^[0-9a-f]{64}$/);
-    expect(hashInviteToken(token)).toBe(hashInviteToken(token));
-    expect(hashInviteToken(token)).not.toBe(token);
-  });
-
-  it('rejects malformed tokens before any lookup', () => {
-    for (const bad of ['', 'abc', 'a'.repeat(42), 'a'.repeat(44), '../../etc/passwd', `${'a'.repeat(42)}=`, null, 42]) {
-      expect(isWellFormedInviteToken(bad)).toBe(false);
-    }
+  it('generates distinct compatibility values for the legacy unique column', () => {
+    const hashes = new Set(Array.from({ length: 200 }, () => generateInviteStorageHash()));
+    expect(hashes.size).toBe(200);
+    for (const hash of hashes) expect(hash).toMatch(/^[a-f0-9]{64}$/);
   });
 
   it('expires exactly INVITE_TTL_DAYS later, and the boundary instant counts as expired', () => {
@@ -41,11 +26,8 @@ describe('invite tokens', () => {
     expect(isInviteExpired(expiry, expiry)).toBe(true);
   });
 
-  it('normalises and masks e-mail addresses', () => {
+  it('normalises e-mail addresses', () => {
     expect(normaliseInviteEmail('  Rahul.Sharma@Gmail.COM ')).toBe('rahul.sharma@gmail.com');
-    expect(maskEmail('rahul.sharma@gmail.com')).toBe('ra***@gmail.com');
-    expect(maskEmail('a@x.in')).toBe('a***@x.in');
-    expect(maskEmail('not-an-email')).toBe('***');
   });
 });
 
@@ -61,9 +43,10 @@ describe('invite validation', () => {
     expect(inviteTeamMemberSchema.safeParse({ email: `${'a'.repeat(250)}@x.in` }).success).toBe(false);
   });
 
-  it('accept schema rejects malformed tokens', () => {
-    expect(acceptTeamInviteSchema.safeParse({ token: 'short' }).success).toBe(false);
-    expect(acceptTeamInviteSchema.safeParse({ token: generateInviteToken() }).success).toBe(true);
+  it('accepts a UUID selector and refuses legacy token arguments', () => {
+    expect(teamInvitationIdSchema.safeParse({ invitation_id: 'short' }).success).toBe(false);
+    expect(teamInvitationIdSchema.safeParse({ token: 'A'.repeat(43) }).success).toBe(false);
+    expect(teamInvitationIdSchema.safeParse({ invitation_id: '00000000-0000-4000-8000-000000000001' }).success).toBe(true);
   });
 });
 

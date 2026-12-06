@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
 import * as path from 'path';
+import { z } from 'zod';
 import { loadE2eEnv } from '../support/env';
 import { e2eExtraHttpHeaders } from '../support/http-headers';
 import { gotoApp, waitForAppUrl } from '../support/navigation';
-import { markEmailVerified } from '../support/db';
+import { markEmailVerified, queryRows } from '../support/db';
 import { generateRunId, generateTestPassword } from '../support/identity';
 import { resetAuthRateLimits } from '../support/rate-limits';
 import { AuthModal } from '../pages/AuthModal';
@@ -20,6 +21,13 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
 
   test('owner invites staff, staff joins, verifies staff permissions, owner removes staff', async ({ browser }) => {
     const env = loadE2eEnv(process.env);
+    const indexes = await queryRows(
+      "SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)",
+      ['public.business_invitations_pending_email_expiry_idx'],
+      z.object({ valid: z.boolean() }),
+      env,
+    );
+    expect(indexes).toEqual([{ valid: true }]);
     // One extra sign-up in this run: free the auth limiter first (guarded: only when E2E_UPSTASH_ALLOW_FLUSH=true).
     await resetAuthRateLimits(env);
 
@@ -38,7 +46,7 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     const teamSettings = new TeamSettingsPage(ownerPage);
     await teamSettings.goto();
     const inviteUrl = await teamSettings.sendInvite(staffEmail);
-    expect(inviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+    expect(inviteUrl).toBe(new URL('/invite', inviteUrl).href);
     const invitePath = new URL(inviteUrl).pathname;
 
     // ── 2. New person: open link, sign up, (verify), join ────────────────────
@@ -49,10 +57,34 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     const staffPage = await staffContext.newPage();
     const authModal = new AuthModal(staffPage);
 
-    await gotoApp(staffPage, invitePath);
-    await expect(staffPage.getByRole('heading', { name: /^Join / })).toBeVisible({ timeout: 15_000 });
-    await staffPage.getByRole('link', { name: 'Create an account' }).click();
+    const legacyCookie = {
+      name: 'bm_pending_invite',
+      value: 'legacy-placeholder',
+      domain: new URL(inviteUrl).hostname,
+      path: '/',
+      httpOnly: true,
+    };
+
+    for (const path of [invitePath, invitePath + '/legacy-placeholder/continue']) {
+      await staffContext.addCookies([legacyCookie]);
+      await gotoApp(staffPage, path);
+      await expect(staffPage).toHaveURL(/\/invite$/);
+      expect((await staffContext.cookies()).some(({ name }) => name === legacyCookie.name)).toBe(false);
+    }
+
+    await staffContext.addCookies([legacyCookie]);
+    const legacyResponse = await gotoApp(staffPage, invitePath + '/legacy-placeholder');
+    expect((await staffContext.cookies()).some(({ name }) => name === legacyCookie.name)).toBe(false);
+    await expect(staffPage).toHaveURL(/\/invite$/);
+    expect(legacyResponse?.headers()['referrer-policy']).toBe('no-referrer');
+    expect(legacyResponse?.headers()['cache-control']).toContain('no-store');
+    await expect(staffPage.getByRole('heading', { name: 'Team invitations' })).toBeVisible({ timeout: 15_000 });
+    await staffContext.addCookies([legacyCookie]);
+    await staffPage.getByRole('link', { name: 'Create account' }).click();
     await expect(authModal.modalDialog).toBeVisible({ timeout: 15_000 });
+    const authCookies = await staffContext.cookies();
+    expect(authCookies.some(({ name }) => name === legacyCookie.name)).toBe(false);
+    expect(authCookies.find(({ name }) => name === 'bm_invite_return')?.value).toBe('open');
     await authModal.fillSignup({ ownerName: staffName, email: staffEmail, password: staffPassword });
     await authModal.submitSignup();
 
@@ -67,7 +99,7 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     }
 
     // Login / sign-up must return to the remembered invite, not the dashboard.
-    await waitForAppUrl(staffPage, /\/invite\/[A-Za-z0-9_-]{43}/, 30_000);
+    await waitForAppUrl(staffPage, /\/invite$/, 30_000);
     await staffPage.getByRole('button', { name: /^Join / }).click();
     await waitForAppUrl(staffPage, /\/dashboard/, 30_000);
 

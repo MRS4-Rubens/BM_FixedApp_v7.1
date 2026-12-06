@@ -80,7 +80,7 @@ test.describe('09 - Accountant (CA) Read-Only Collaboration Journey', () => {
       await expect(teamSettings.accountantRoleRadio).toBeEnabled({ timeout: 15_000 });
 
       const inviteUrl = await teamSettings.sendInvite(caEmail, 'accountant');
-      expect(inviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+      expect(inviteUrl).toBe(new URL('/invite', inviteUrl).href);
       const invitePath = new URL(inviteUrl).pathname;
 
       // ── Step 4: CA registers and joins business ───────────────────────────────
@@ -92,8 +92,8 @@ test.describe('09 - Accountant (CA) Read-Only Collaboration Journey', () => {
       const authModal = new AuthModal(caPage);
 
       await gotoApp(caPage, invitePath);
-      await expect(caPage.getByRole('heading', { name: /^Join / })).toBeVisible({ timeout: 15_000 });
-      await caPage.getByRole('link', { name: 'Create an account' }).click();
+      await expect(caPage.getByRole('heading', { name: 'Team invitations' })).toBeVisible({ timeout: 15_000 });
+      await caPage.getByRole('link', { name: 'Create account' }).click();
       await expect(authModal.modalDialog).toBeVisible({ timeout: 15_000 });
       await authModal.fillSignup({ ownerName: caName, email: caEmail, password: caPassword });
       await authModal.submitSignup();
@@ -108,7 +108,7 @@ test.describe('09 - Accountant (CA) Read-Only Collaboration Journey', () => {
         await authModal.submitLogin();
       }
 
-      await waitForAppUrl(caPage, /\/invite\/[A-Za-z0-9_-]{43}/, 30_000);
+      await waitForAppUrl(caPage, /\/invite$/, 30_000);
       await caPage.getByRole('button', { name: /^Join / }).click();
       await waitForAppUrl(caPage, /\/dashboard/, 30_000);
 

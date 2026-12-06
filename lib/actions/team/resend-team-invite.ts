@@ -14,7 +14,7 @@ import { businessInvitations } from '@/lib/db/schema';
 import { sensitiveActionLimiter } from '@/lib/rate-limit/upstash';
 import { evaluateCooldown, formatRetryAfter } from '@/lib/email/send-policy';
 import { teamInvitationIdSchema } from '@/lib/validations/team';
-import { generateInviteToken, hashInviteToken } from '@/lib/team/invite-token';
+import { generateInviteStorageHash } from '@/lib/team/invite-token';
 import { computeInviteExpiry, isInviteExpired } from '@/lib/team/invite-format';
 import { evaluateNewInvite } from '@/lib/team/seats';
 import type { InvitableRole } from '@/lib/db/domain-values';
@@ -32,7 +32,7 @@ import { buildInviteUrl, sendTeamInviteEmail } from '@/lib/team/send-invite-emai
 const TEAM_INVITE_RESEND_COOLDOWN_SECONDS = 60;
 
 /**
- * Owner resends a pending invite (feature A): a NEW token replaces the old one (the old link stops working)
+ * Owner resends a pending invite (feature A): the same invitation is re-sent
  * and the 7-day window restarts. An expired invite gives its seat back, so its seat is re-checked.
  */
 export const resendTeamInvite = createAuthenticatedAction(
@@ -44,8 +44,7 @@ export const resendTeamInvite = createAuthenticatedAction(
     }
 
     const requestContext = await getAuditRequestContext();
-    const token = generateInviteToken();
-    const tokenHash = hashInviteToken(token);
+    const tokenHash = generateInviteStorageHash();
 
     let result: { email: string; role: InvitableRole; expiresAt: Date; businessName: string };
     try {
@@ -122,7 +121,7 @@ export const resendTeamInvite = createAuthenticatedAction(
       throw toThrowable(error);
     }
 
-    const inviteUrl = buildInviteUrl(token);
+    const inviteUrl = buildInviteUrl();
     const emailSent = await sendTeamInviteEmail({
       to: result.email,
       businessName: result.businessName,

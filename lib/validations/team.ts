@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { INVITABLE_ROLES } from '@/lib/db/domain-values';
-import { isWellFormedInviteToken, normaliseInviteEmail } from '@/lib/team/invite-format';
+import { normaliseInviteEmail } from '@/lib/team/invite-format';
 
 export const inviteTeamMemberSchema = z.object({
   email: z
@@ -19,10 +19,6 @@ export const teamInvitationIdSchema = z.object({
 
 export const removeTeamMemberSchema = z.object({
   user_id: z.string().uuid('Invalid team member.'),
-});
-
-export const acceptTeamInviteSchema = z.object({
-  token: z.string().refine(isWellFormedInviteToken, 'This invite link is not valid.'),
 });
 
 export const changeTeamMemberRoleSchema = z.object({

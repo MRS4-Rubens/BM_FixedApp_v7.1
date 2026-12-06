@@ -60,7 +60,7 @@ export function InviteLinkPanel({ result, businessName, role = 'staff', onDone }
               : `We couldn't send the e-mail. Share this link with ${result.email} instead.`}
           </h4>
           <p className="text-xs text-muted-foreground">
-            You can copy the private invitation link below or share it directly over WhatsApp.
+            Share the invitations page. The recipient needs to sign in with the invited e-mail address.
           </p>
         </div>
 
@@ -119,7 +119,7 @@ export function InviteLinkPanel({ result, businessName, role = 'staff', onDone }
 
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground pt-0.5">
         <Info className="size-3.5 shrink-0" />
-        <span>The link works once and expires on {formattedExpiry}.</span>
+        <span>The invitation can be accepted once and expires on {formattedExpiry}.</span>
       </div>
     </div>
   );
