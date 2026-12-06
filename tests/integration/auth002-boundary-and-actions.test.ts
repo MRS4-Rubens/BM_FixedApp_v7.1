@@ -552,6 +552,26 @@ describe('AUTH-002: Boundary & Server Action Integration Tests', () => {
       expect(blockedRes.status).toBe(429);
     });
 
+    it('forwards sign-out from a framework-wrapped request', async () => {
+      const url = 'https://example.test/api/auth/sign-out';
+      const request = new Proxy(new Request(url, {
+        method: 'POST',
+        headers: { cookie: 'test-session=fixture' },
+      }), {
+        get: (target, property) => Reflect.get(target, property, target),
+      });
+
+      const response = await POST(request, { params: Promise.resolve({ path: ['sign-out'] }) });
+
+      expect(response.status).toBe(200);
+      expect(state.forwarded).toHaveBeenCalledOnce();
+      const [forwarded] = state.forwarded.mock.calls[0] as [Request];
+      expect(forwarded.url).toBe(url);
+      expect(forwarded.method).toBe('POST');
+      expect(forwarded.headers.get('cookie')).toBe('test-session=fixture');
+      expect(forwarded.body).toBeNull();
+    });
+
     it('never rate-limits GET /api/auth/get-session or POST /api/auth/sign-out', async () => {
       const getReq = new Request('http://localhost:3000/api/auth/get-session', { method: 'GET' });
       const getRes = await GET(getReq, { params: Promise.resolve({ path: ['get-session'] }) });

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import * as path from 'path';
 import { z } from 'zod';
 import { loadE2eEnv } from '../support/env';
@@ -116,6 +116,38 @@ test.describe('08 - Team Collaboration & Staff Role Boundary', () => {
     // A staff member cannot open the owner-only checkout either.
     await gotoApp(staffPage, '/checkout');
     await waitForAppUrl(staffPage, /\/dashboard/, 20_000);
+
+    async function signOutAndRequireLogin(button: Locator) {
+      const [response] = await Promise.all([
+        staffPage.waitForResponse((candidate) =>
+          new URL(candidate.url()).pathname === '/api/auth/sign-out' &&
+          candidate.request().method() === 'POST',
+        ),
+        button.click(),
+      ]);
+      expect(response.ok()).toBe(true);
+      await expect(authModal.loginEmailInput).toBeVisible();
+      await gotoApp(staffPage, '/dashboard');
+      await expect(authModal.loginEmailInput).toBeVisible();
+    }
+
+    async function signStaffBackIn(destination: RegExp) {
+      await authModal.fillLogin(staffEmail, staffPassword);
+      await authModal.submitLogin();
+      await waitForAppUrl(staffPage, destination, 30_000);
+    }
+
+    await test.step('Sidebar Sign Out ends the staff session', async () => {
+      await staffPage.getByRole('button', { name: 'User profile and menu' }).click();
+      await signOutAndRequireLogin(staffPage.getByRole('button', { name: 'Sign Out', exact: true }));
+      await signStaffBackIn(/\/dashboard$/);
+    });
+
+    await test.step('Invitation account switch ends the staff session', async () => {
+      await gotoApp(staffPage, '/invite');
+      await signOutAndRequireLogin(staffPage.getByRole('button', { name: 'Sign out and use the invited account' }));
+      await signStaffBackIn(/\/invite$/);
+    });
 
     // ── 4. Owner: the member is listed, then removed ─────────────────────────
     await teamSettings.goto();

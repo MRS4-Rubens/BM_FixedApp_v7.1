@@ -157,5 +157,11 @@ export async function POST(...[request, context]: PostArgs): PostResult {
   // Replay the original bytes and preserve the URL and signal. The challenge is for this app only.
   const headers = new Headers(request.headers);
   headers.delete(LOGIN_CHALLENGE_HEADER);
-  return handlers.POST(new Request(request, { body, headers }), context);
+  // Next wraps App Router requests in a proxy that Node cannot clone as a Request.
+  return handlers.POST(new Request(request.url, {
+    method: request.method,
+    headers,
+    body,
+    signal: request.signal,
+  }), context);
 }
