@@ -1,5 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { buildSecurityHeaderRules } from "./config/security-headers.mjs";
+import { SERVER_ACTION_MAX_BODY_BYTES } from "./config/server-action-limits.mjs";
 
 /** @type {import('next').NextConfig} */
 // LAUNCH-L2: Render sets the Sentry release commit at build time.
@@ -23,7 +24,7 @@ const nextConfig = {
   },
   experimental: {
     serverActions: {
-      bodySizeLimit: '6mb',
+      bodySizeLimit: SERVER_ACTION_MAX_BODY_BYTES,
     },
   },
   poweredByHeader: false, // SEC-001: do not advertise the framework

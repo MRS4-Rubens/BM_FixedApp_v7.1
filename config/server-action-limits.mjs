@@ -1,0 +1,1 @@
+export const SERVER_ACTION_MAX_BODY_BYTES = 6 * 1024 * 1024;

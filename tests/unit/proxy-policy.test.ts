@@ -136,6 +136,44 @@ describe('6.2 proxy middleware behaviour', () => {
     expect(response.headers.get('x-middleware-next')).toBe('1');
   });
 
+  it.each([
+    { length: '6291455', status: 200 },
+    { length: '6291456', status: 200 },
+    { length: '6291457', status: 413 },
+    { length: '06291457', status: 413 },
+    { length: '6291457, 6291457', status: 200 },
+    { length: '6.3e6', status: 200 },
+  ])('returns $status for a multipart action with declared length $length', async ({ length, status }) => {
+    const request = new NextRequest('http://localhost:3000/settings', {
+      method: 'POST',
+      headers: {
+        'next-action': 'abc',
+        'content-type': 'multipart/form-data; boundary=upload',
+        'content-length': length,
+      },
+    });
+
+    const response = await proxy(request);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('x-middleware-next')).toBe(status === 200 ? '1' : null);
+    expect(middlewareSpy).not.toHaveBeenCalled();
+    if (status === 413) expect(await response.text()).toBe('Request body too large');
+  });
+
+  it('leaves multipart POSTs without a Server Action header to the existing middleware', async () => {
+    const request = new NextRequest('http://localhost:3000/settings', {
+      method: 'POST',
+      headers: {
+        'content-type': 'multipart/form-data; boundary=upload',
+        'content-length': '6291457',
+      },
+    });
+
+    const response = await proxy(request);
+    expect(response.status).toBe(307);
+    expect(middlewareSpy).toHaveBeenCalledOnce();
+  });
+
   it('c) calls protect middleware for POST /invoices/new with application/json', async () => {
     const request = new NextRequest('http://localhost:3000/invoices/new', {
       method: 'POST',
