@@ -44,7 +44,7 @@ const sections = [
   {
     id: 'sharing', title: 'Service providers and disclosures',
     body: <>
-      <p>The development code includes the integrations below. The production provider list and configurations will be verified before launch. Each enabled provider receives information needed for its role.</p>
+      <p>The Service uses the third-party integrations below. Each enabled provider receives only the information needed for its role.</p>
       <ul>
         <li><strong>Render and Neon.</strong> Website and application hosting, database and authentication, including sign-up verification and password e-mails sent by Neon.</li>
         <li><strong>iDrive e2 and Cloudflare.</strong> Object storage for documents, logos and payment evidence (iDrive e2), and PDF rendering (Cloudflare Browser Rendering). The information in a finalized document may be sent to the renderer in document form.</li>
@@ -78,7 +78,7 @@ const sections = [
         <li><strong>Use of retained data.</strong> Information retained for a legal or security reason may still be used for that purpose. Retention of Invoice BizFolio’s own records is separate from your business’s duty to maintain its own books and documents.</li>
       </ul>
       <p>Closing a workspace or withdrawing consent does not automatically erase every invoice, transaction record, backup or audit log.</p>
-      <p><strong>Post-closure deletion schedule.</strong> Data that is not a statutory record (for example your login account, team members, product catalogue, customers that never appeared on an invoice, logo and subscription payment screenshots) is erased within 30 days after your workspace is closed. <strong>Backup retention</strong> [BACKUP RETENTION PERIOD TO BE FINALIZED].</p>
+      <p><strong>Post-closure deletion schedule.</strong> Data that is not a statutory record (for example your login account, team members, product catalogue, customers that never appeared on an invoice, logo and subscription payment screenshots) is erased within 30 days after your workspace is closed. <strong>Backup retention.</strong> Neon keeps up to 6 hours of database restore history. Separately, we retain the newest 7 daily and 4 weekly copies of our encrypted database backups.</p>
     </>,
   },
   {
@@ -106,7 +106,7 @@ const sections = [
   {
     id: 'updates', title: 'Updates and contact',
     body: <>
-      <p>We publish updated versions of this Policy on this page and give additional notice or seek fresh consent where required by law. For development-stage enquiries, email <LegalContact />.</p>
+      <p>We publish updated versions of this Policy on this page and give additional notice or seek fresh consent where required by law. For privacy enquiries, email <LegalContact />.</p>
       <OperatorDetails />
     </>,
   },

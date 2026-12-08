@@ -148,6 +148,12 @@ export function useInvoiceSubmit({
           setShowQuotaUpgradeModal(true);
         }
       }
+    } catch {
+      setShowFinalizeDialog(false);
+      setShowCrossFyDialog(false);
+      setGlobalError(
+        'Could not confirm the result. Check the invoices list before trying again. The draft may have been saved or the invoice may already be finalized.',
+      );
     } finally {
       setIsFinalizing(false);
     }
