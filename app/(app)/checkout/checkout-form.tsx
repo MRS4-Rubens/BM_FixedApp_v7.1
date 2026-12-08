@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition, useMemo, useRef, useEffect } from 'react';
+import { useState, useTransition, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,6 +19,7 @@ import { PaymentMethodCard } from './checkout-form/payment-method-card';
 import { ClaimSubmitCard } from './checkout-form/claim-submit-card';
 import { OrderSummaryCard } from './checkout-form/order-summary-card';
 import { useScreenshotUpload } from './checkout-form/use-screenshot-upload';
+import { usePaymentClipboard } from './checkout-form/use-payment-clipboard';
 import type { PlanPurchaseSummary } from './checkout-form/plan-change-note';
 
 interface CheckoutFormProps {
@@ -78,15 +79,7 @@ export function CheckoutForm({
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(normalizedInitialCycle);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi_qr');
 
-  const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [copyError, setCopyError] = useState<string | null>(null);
-  const copyAttemptRef = useRef(0);
-  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => () => {
-    copyAttemptRef.current++;
-    if (copyTimeoutRef.current !== null) clearTimeout(copyTimeoutRef.current);
-  }, []);
+  const { copiedField, copyError, copyToClipboard } = usePaymentClipboard();
   const [showUtrGuide, setShowUtrGuide] = useState<boolean>(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
@@ -190,34 +183,6 @@ export function CheckoutForm({
   const handleMethodChange = (method: PaymentMethod) => {
     setPaymentMethod(method);
     setValue('payment_method', method);
-  };
-
-  // Clipboard copy helper
-  const copyToClipboard = async (text: string, fieldKey: string) => {
-    const attempt = ++copyAttemptRef.current;
-    if (copyTimeoutRef.current !== null) {
-      clearTimeout(copyTimeoutRef.current);
-      copyTimeoutRef.current = null;
-    }
-    setCopiedField(null);
-    setCopyError(null);
-
-    try {
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-        throw new Error('Clipboard API unavailable');
-      }
-      await navigator.clipboard.writeText(text);
-      if (attempt !== copyAttemptRef.current) return;
-      setCopiedField(fieldKey);
-      copyTimeoutRef.current = setTimeout(() => {
-        setCopiedField(null);
-        copyTimeoutRef.current = null;
-      }, 2000);
-    } catch {
-      if (attempt === copyAttemptRef.current) {
-        setCopyError('Could not copy automatically — please select and copy the details manually.');
-      }
-    }
   };
 
   // Form submission handler
