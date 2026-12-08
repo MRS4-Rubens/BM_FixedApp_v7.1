@@ -5,11 +5,12 @@ import { ArrowLeft, Ban, BellRing, Check, CheckCircle2, Copy, Crown, Download, F
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { useState, useTransition, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { formatPaiseAsInr } from '@/lib/money'
 import { sumActiveCreditedPaise, sumActivePaidPaise, sumActiveRefundedPaise, summarizeSettlement } from '@/lib/invoices/settlement'
 import { emailInvoice } from '@/lib/actions/invoices/email-invoice'
 import { sendPaymentReminder } from '@/lib/actions/invoices/send-payment-reminder'
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors'
 import { getArchivedPdfUrl } from '@/lib/actions/invoices/get-archived-pdf-url'
 import { openSignedPdf } from '@/lib/pdf/open-signed-pdf'
 import { getDisplayInvoiceStatus, getDisplayStatusLabel } from '@/lib/invoices/status'
@@ -108,7 +109,7 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
   })
   const [isDownloading, setIsDownloading] = useState(false)
   const [downloadError, setDownloadError] = useState<string | null>(null)
-  const [isPending, startTransition] = useTransition()
+  const [isPending, setIsPending] = useState(false)
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
   const [copied, setCopied] = useState(false)
   const [showWhatsAppUpgradeModal, setShowWhatsAppUpgradeModal] = useState(false)
@@ -199,32 +200,42 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
     setEmailConfirmOpen(true);
   }
 
-  function onConfirmEmail() {
+  async function onConfirmEmail() {
     setActionMessage(null)
-    startTransition(async () => {
+    setIsPending(true)
+    try {
       const res = await emailInvoice({ invoiceId: invoice.id })
       if (res.success) {
         setActionMessage({ text: 'Invoice emailed successfully.', type: 'success' })
       } else {
         setActionMessage({ text: res.error.message, type: 'error' })
       }
-    })
+    } catch {
+      setActionMessage({ text: SERVER_UNREACHABLE_MESSAGE, type: 'error' })
+    } finally {
+      setIsPending(false)
+    }
   }
 
   function handleSendReminder() {
     setReminderConfirmOpen(true);
   }
 
-  function onConfirmReminder() {
+  async function onConfirmReminder() {
     setActionMessage(null)
-    startTransition(async () => {
+    setIsPending(true)
+    try {
       const res = await sendPaymentReminder({ invoiceId: invoice.id })
       if (res.success) {
         setActionMessage({ text: 'Payment reminder sent.', type: 'success' })
       } else {
         setActionMessage({ text: res.error.message, type: 'error' })
       }
-    })
+    } catch {
+      setActionMessage({ text: SERVER_UNREACHABLE_MESSAGE, type: 'error' })
+    } finally {
+      setIsPending(false)
+    }
   }
 
   // 4-step modern lifecycle pipeline

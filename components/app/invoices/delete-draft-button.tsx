@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,29 +21,30 @@ export function DeleteDraftButton({
   onError,
 }: DeleteDraftButtonProps) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleConfirmDelete = async () => {
-    startTransition(async () => {
-      try {
-        const result = await deleteInvoiceDraft({ id: invoiceId });
-        if (!result.success) {
-          const message = result.error.message || 'Failed to delete draft invoice.';
-          onError(message);
-          return;
-        }
-
-        if (redirectTo) {
-          router.push(redirectTo);
-        } else {
-          router.refresh();
-        }
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'Failed to delete draft invoice.';
+    setIsPending(true);
+    try {
+      const result = await deleteInvoiceDraft({ id: invoiceId });
+      if (!result.success) {
+        const message = result.error.message || 'Failed to delete draft invoice.';
         onError(message);
+        return;
       }
-    });
+
+      if (redirectTo) {
+        router.push(redirectTo);
+      } else {
+        router.refresh();
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Failed to delete draft invoice.';
+      onError(message);
+    } finally {
+      setIsPending(false);
+    }
   };
 
   return (
