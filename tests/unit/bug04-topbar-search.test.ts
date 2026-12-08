@@ -30,6 +30,15 @@ describe('BUG-04: topbar search routes to the active module with ?q=', () => {
     expect(resolveTopbarSearchHref('/credit-notes', '')).toBe('/invoices?tab=credit_notes');
   });
 
+  it('searches and clears the query within the active credit notes tab', () => {
+    expect(resolveTopbarSearchHref('/invoices', 'A&B + CN', 'credit_notes')).toBe(
+      '/invoices?tab=credit_notes&q=A%26B%20%2B%20CN',
+    );
+    expect(resolveTopbarSearchHref('/invoices', '   ', 'credit_notes')).toBe('/invoices?tab=credit_notes');
+    expect(resolveTopbarSearchHref('/invoices', 'INV-01', 'invoices')).toBe('/invoices?q=INV-01');
+    expect(resolveTopbarSearchHref('/dashboard', 'INV-01', 'credit_notes')).toBe('/invoices?q=INV-01');
+  });
+
   it('routes /invoices and non-list pages to /invoices', () => {
     expect(resolveTopbarSearchHref('/invoices', 'INV-01')).toBe('/invoices?q=INV-01');
     expect(resolveTopbarSearchHref('/invoices/123/credit-note/new', 'INV-01')).toBe('/invoices?q=INV-01');
