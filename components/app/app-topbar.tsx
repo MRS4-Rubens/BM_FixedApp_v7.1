@@ -59,6 +59,20 @@ const getPageTitleAndPlaceholder = (pathname: string): { title: string; placehol
   return { title: 'Invoice BizFolio', placeholder: 'Search...' }
 }
 
+export function resolveTopbarSearchHref(pathname: string, rawQuery: string): string {
+  const q = rawQuery.trim()
+  if (pathname === '/customers' || pathname.startsWith('/customers/')) {
+    return q ? `/customers?q=${encodeURIComponent(q)}` : '/customers'
+  }
+  if (pathname === '/products' || pathname.startsWith('/products/')) {
+    return q ? `/products?q=${encodeURIComponent(q)}` : '/products'
+  }
+  if (pathname === '/credit-notes' || pathname.startsWith('/credit-notes/')) {
+    return q ? `/invoices?tab=credit_notes&q=${encodeURIComponent(q)}` : '/invoices?tab=credit_notes'
+  }
+  return q ? `/invoices?q=${encodeURIComponent(q)}` : '/invoices'
+}
+
 export interface AppTopbarProps {
   /** Feature C: show the notifications bell (only for people who belong to a business). */
   readonly notificationsEnabled?: boolean
@@ -109,12 +123,7 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const q = searchQuery.trim()
-    if (q) {
-      router.push(`/invoices?search=${encodeURIComponent(q)}`)
-    } else {
-      router.push('/invoices')
-    }
+    router.push(resolveTopbarSearchHref(pathname, searchQuery))
   }
 
   return (
