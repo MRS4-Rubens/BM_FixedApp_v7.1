@@ -79,9 +79,12 @@ export function CheckoutForm({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi_qr');
 
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const copyAttemptRef = useRef(0);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
+    copyAttemptRef.current++;
     if (copyTimeoutRef.current !== null) clearTimeout(copyTimeoutRef.current);
   }, []);
   const [showUtrGuide, setShowUtrGuide] = useState<boolean>(false);
@@ -191,22 +194,29 @@ export function CheckoutForm({
 
   // Clipboard copy helper
   const copyToClipboard = async (text: string, fieldKey: string) => {
+    const attempt = ++copyAttemptRef.current;
+    if (copyTimeoutRef.current !== null) {
+      clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = null;
+    }
+    setCopiedField(null);
+    setCopyError(null);
+
     try {
       if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
         throw new Error('Clipboard API unavailable');
       }
       await navigator.clipboard.writeText(text);
+      if (attempt !== copyAttemptRef.current) return;
       setCopiedField(fieldKey);
-      if (copyTimeoutRef.current !== null) {
-        clearTimeout(copyTimeoutRef.current);
-      }
       copyTimeoutRef.current = setTimeout(() => {
         setCopiedField(null);
         copyTimeoutRef.current = null;
       }, 2000);
     } catch {
-      setCopiedField(null);
-      setFormError('Could not copy automatically — please select and copy the details manually.');
+      if (attempt === copyAttemptRef.current) {
+        setCopyError('Could not copy automatically — please select and copy the details manually.');
+      }
     }
   };
 
@@ -273,6 +283,7 @@ export function CheckoutForm({
           activePricePaise={activePricePaise}
           businessLegalName={business.legal_name}
           copiedField={copiedField}
+          copyError={copyError}
           copyToClipboard={copyToClipboard}
         />
 

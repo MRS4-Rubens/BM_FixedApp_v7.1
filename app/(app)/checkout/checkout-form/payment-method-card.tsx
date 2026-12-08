@@ -16,6 +16,7 @@ export function PaymentMethodCard({
   activePricePaise,
   businessLegalName,
   copiedField,
+  copyError,
   copyToClipboard,
 }: {
   paymentMethod: PaymentMethod;
@@ -32,6 +33,7 @@ export function PaymentMethodCard({
   activePricePaise: number;
   businessLegalName: string;
   copiedField: string | null;
+  copyError: string | null;
   copyToClipboard: (text: string, fieldKey: string) => void;
 }) {
   return (
@@ -248,6 +250,11 @@ export function PaymentMethodCard({
           </div>
         )}
       </div>
+      {copyError && (
+        <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-800">
+          {copyError}
+        </p>
+      )}
     </div>
   );
 }
