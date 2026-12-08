@@ -111,10 +111,12 @@ export function AccountMenuBody({
           <Settings className="size-3.5 text-muted-foreground" />
           <span>Account Settings</span>
         </Link>
-        <Link href="/settings?tab=Billing & Usage" onClick={onNavigate} className={rowCls}>
-          <CreditCard className="size-3.5 text-muted-foreground" />
-          <span>Billing & Plan</span>
-        </Link>
+        {user?.role === 'owner' && (
+          <Link href="/settings?tab=billing-usage" onClick={onNavigate} className={rowCls}>
+            <CreditCard className="size-3.5 text-muted-foreground" />
+            <span>Billing & Plan</span>
+          </Link>
+        )}
         <UpgradeRow upgrade={upgrade} onNavigate={onNavigate} />
       </div>
 
