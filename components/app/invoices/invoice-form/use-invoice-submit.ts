@@ -151,7 +151,9 @@ export function useInvoiceSubmit({
     } catch {
       setShowFinalizeDialog(false);
       setShowCrossFyDialog(false);
-      setGlobalError(SERVER_UNREACHABLE_MESSAGE);
+      setGlobalError(
+        'Could not confirm the result. Check the invoices list before trying again. The draft may have been saved or the invoice may already be finalized.',
+      );
     } finally {
       setIsFinalizing(false);
     }
