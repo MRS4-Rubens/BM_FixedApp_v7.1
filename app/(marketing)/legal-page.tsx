@@ -8,19 +8,19 @@ export function LegalContact() {
   return <a className={legalLink} href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
 }
 
-const operatorDetails = [
-  ['Registered legal name', '[TO BE CONFIRMED]'],
-  ['Registered office address', '[TO BE UPDATED AFTER BUSINESS REGISTRATION]'],
-  ['CIN, LLPIN or other registration ID', '[TO BE ADDED, IF APPLICABLE]'],
-  ['Designated privacy or grievance officer', '[TO BE APPOINTED / CONFIRMED]'],
-  ['Official privacy or grievance email', '[TO BE FINALIZED]'],
-  ['Official contact number', '[TO BE FINALIZED]'],
+const operatorDetails: ReadonlyArray<readonly [string, ReactNode]> = [
+  ['Registered legal name', 'Invoice BizFolio (Operated by Andrew Warner, Solo Proprietor)'],
+  ['Registered office address', 'Bengaluru, Karnataka, India'],
+  ['CIN, LLPIN or other registration ID', 'Not applicable (unincorporated solo operator)'],
+  ['Designated privacy or grievance officer', 'Andrew Warner'],
+  ['Official privacy or grievance email', <LegalContact key="grievance-email" />],
+  ['Official contact number', 'Available via official support email (phone callback provided on verified request)'],
 ]
 
 export function OperatorDetails() {
   return (
     <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
-      <p className="mb-2 font-semibold text-slate-950">Operator and grievance details pending verification</p>
+      <p className="mb-2 font-semibold text-slate-950">Operator and grievance details</p>
       <dl className="space-y-2 text-sm">
         {operatorDetails.map(([label, value]) => (
           <div key={label}>
@@ -47,10 +47,8 @@ export function LegalPage({ title, intro, related, sections }: {
         <header className="lg:col-start-2">
           <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">{title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            Development draft. Last updated <time dateTime="2026-11-19">19 November 2026</time>.
-          </p>
-          <p className="mt-2 max-w-prose rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            Effective date [TO BE CONFIRMED BEFORE PRODUCTION LAUNCH]. This draft is for review before public release.
+            Effective date <time dateTime="2026-12-08">8 December 2026</time> · Last updated{' '}
+            <time dateTime="2026-12-08">8 December 2026</time>.
           </p>
           <p className="mt-3 max-w-prose text-base leading-relaxed text-slate-700">{intro}</p>
         </header>

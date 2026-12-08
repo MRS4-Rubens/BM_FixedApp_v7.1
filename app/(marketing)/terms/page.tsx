@@ -67,14 +67,14 @@ const sections = [
     </>,
   },
   {
-    id: 'cancellation', title: 'Provisional refund and cancellation policy',
+    id: 'cancellation', title: 'Refund and cancellation policy',
     body: <>
-      <p>This proposed policy is subject to approval before launch. Applicable statutory rights and remedies continue to apply.</p>
+      <p>Applicable statutory rights and remedies continue to apply.</p>
       <ul>
-        <li><strong>Duplicate or incorrect payment.</strong> A verified duplicate payment for the same purchase would qualify for a refund. A verified overpayment caused by a technical or processing error would be corrected or the excess refunded.</li>
-        <li><strong>Failed or unfulfilled purchase.</strong> If funds are debited and the subscription is not activated or provided, we would investigate the transfer. If the funds reached us, we would resolve the failure by providing the purchased access with your agreement or refunding the payment, as appropriate. If the funds did not reach us, we would explain what we can verify and direct you to the bank or payment provider for any reversal it controls.</li>
-        <li><strong>Cancellation and prepaid access.</strong> There is currently no automatic renewal. To stop renewing, do not make a further payment. Contact support to request cancellation or resolve a pending claim. Under the proposed policy, paid access ordinarily continues through the paid period, subject to applicable law, agreed terms and lawful access restrictions. Voluntary cancellation after activation would not automatically qualify for a prorated refund. Duplicate or incorrect payments, undelivered service, agreed exceptions and remedies required by law are handled separately.</li>
-        <li><strong>Requests and timing.</strong> Email <LegalContact /> with the plan, amount, payment date and reference. Do not send banking credentials. We would verify eligibility, communicate the expected processing and bank settlement timeframe, and ordinarily return eligible refunds through the original payment method where possible. Any mandatory timeframe applies.</li>
+        <li><strong>Duplicate or incorrect payment.</strong> A verified duplicate payment for the same purchase qualifies for a refund. A verified overpayment caused by a technical or processing error will be corrected or the excess refunded.</li>
+        <li><strong>Failed or unfulfilled purchase.</strong> If funds are debited and the subscription is not activated or provided, we will investigate the transfer. If the funds reached us, we will resolve the failure by providing the purchased access with your agreement or refunding the payment, as appropriate. If the funds did not reach us, we will explain what we can verify and direct you to the bank or payment provider for any reversal it controls.</li>
+        <li><strong>Cancellation and prepaid access.</strong> There is currently no automatic renewal. To stop renewing, do not make a further payment. Contact support to request cancellation or resolve a pending claim. Paid access ordinarily continues through the paid period, subject to applicable law, agreed terms and lawful access restrictions. Voluntary cancellation after activation does not automatically qualify for a prorated refund. Duplicate or incorrect payments, undelivered service, agreed exceptions and remedies required by law are handled separately.</li>
+        <li><strong>Requests and timing.</strong> Email <LegalContact /> with the plan, amount, payment date and reference. Do not send banking credentials. We will verify eligibility, communicate the expected processing and bank settlement timeframe, and ordinarily return eligible refunds through the original payment method where possible. Any mandatory timeframe applies.</li>
       </ul>
       <p>Closing a workspace and resolving a payment dispute are separate requests.</p>
     </>,
