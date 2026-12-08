@@ -148,6 +148,10 @@ export function useInvoiceSubmit({
           setShowQuotaUpgradeModal(true);
         }
       }
+    } catch {
+      setShowFinalizeDialog(false);
+      setShowCrossFyDialog(false);
+      setGlobalError(SERVER_UNREACHABLE_MESSAGE);
     } finally {
       setIsFinalizing(false);
     }
