@@ -120,6 +120,7 @@ export function CreditNoteForm({
 
   const [isPending, startTransition] = useTransition();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | undefined>(existingCreditNoteId);
 
   const handleToggle = (id: string): void => {
     const line = lineById(id);
@@ -216,7 +217,7 @@ export function CreditNoteForm({
     startTransition(async () => {
       try {
         const draftRes = await saveCreditNoteDraft({
-          id: existingCreditNoteId,
+          id: draftId,
           original_invoice_id: originalInvoice.id,
           reason,
           notes: notes || undefined,
@@ -229,6 +230,7 @@ export function CreditNoteForm({
         }
 
         const cnId = draftRes.data.id;
+        setDraftId(cnId);
 
         if (shouldFinalize) {
           const finalRes = await finalizeCreditNote({ id: cnId });
