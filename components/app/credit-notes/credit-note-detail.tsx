@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle, Copy, Download, ExternalLink, FileCheck2, FileText, Printer, Receipt, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { CreditNotePrintView, CreditNotePrintViewProps } from './credit-note-pri
 import { VoidCreditNoteDialog } from './void-credit-note-dialog';
 import { finalizeCreditNote } from '@/lib/actions/credit-notes/finalize-credit-note';
 import { deleteCreditNoteDraft } from '@/lib/actions/credit-notes/delete-credit-note-draft';
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import { getArchivedCreditNotePdfUrl } from '@/lib/actions/credit-notes/get-archived-credit-note-pdf-url';
 import { openSignedPdf } from '@/lib/pdf/open-signed-pdf';
 import { useRouter } from 'next/navigation';
@@ -41,7 +42,7 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
   const isOwner = useIsOwner();
   const canEdit = useCanEdit();
   const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
@@ -91,7 +92,8 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
 
   const onConfirmFinalize = async () => {
     setMessage(null);
-    startTransition(async () => {
+    setIsPending(true);
+    try {
       const res = await finalizeCreditNote({ id: creditNote.id });
       if (res.success) {
         setMessage({ type: 'success', text: `Credit note finalized as ${res.data.creditNoteNumber}` });
@@ -99,7 +101,11 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
       } else {
         setMessage({ type: 'error', text: res.error.message });
       }
-    });
+    } catch {
+      setMessage({ type: 'error', text: SERVER_UNREACHABLE_MESSAGE });
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const handleDelete = () => {
@@ -108,14 +114,19 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
 
   const onConfirmDelete = async () => {
     setMessage(null);
-    startTransition(async () => {
+    setIsPending(true);
+    try {
       const res = await deleteCreditNoteDraft({ id: creditNote.id });
       if (res.success) {
         router.push(`/invoices/${creditNote.original_invoice_id}`);
       } else {
         setMessage({ type: 'error', text: res.error.message });
       }
-    });
+    } catch {
+      setMessage({ type: 'error', text: SERVER_UNREACHABLE_MESSAGE });
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const formattedDate = creditNote.issue_date

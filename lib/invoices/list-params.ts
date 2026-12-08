@@ -77,7 +77,7 @@ export function parseInvoiceListParams(rawParams: RawSearchParams, now?: Date): 
   const tab: 'invoices' | 'credit_notes' = rawTab === 'credit_notes' ? 'credit_notes' : 'invoices';
 
   // 2. Search
-  const q = normalizeSearchTerm(readFirst(rawParams.q));
+  const q = normalizeSearchTerm(readFirst(rawParams.q) ?? readFirst(rawParams.search));
 
   // 3. Status
   const rawStatus = readFirst(rawParams.status);
@@ -162,7 +162,7 @@ export function parseCreditNoteListParams(rawParams: RawSearchParams, now?: Date
   const defaults = defaultListPeriod(now);
   const currentYear = getIstDateParts(now || new Date()).year;
 
-  const q = normalizeSearchTerm(readFirst(rawParams.q));
+  const q = normalizeSearchTerm(readFirst(rawParams.q) ?? readFirst(rawParams.search));
 
   const rawMonth = readFirst(rawParams.month);
   let month = defaults.month;

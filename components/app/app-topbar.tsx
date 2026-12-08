@@ -1,30 +1,30 @@
 'use client'
 
 import { useState, useRef, useEffect } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Search, HelpCircle, MessageSquare, ExternalLink, Mail, Menu } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SUPPORT_EMAIL } from '@/lib/config/contact'
 import { NotificationBell } from '@/components/app/notifications/notification-bell'
 
-const getPageTitleAndPlaceholder = (pathname: string): { title: string; placeholder: string } => {
+const getPageTitleAndPlaceholder = (pathname: string, invoiceTab: string | null): { title: string; placeholder: string } => {
   if (pathname === '/dashboard') {
     return { title: 'Dashboard', placeholder: 'Search Dashboard' }
   }
   if (pathname === '/invoices') {
-    return { title: 'Invoices', placeholder: 'Search Invoices' }
+    return { title: 'Invoices', placeholder: invoiceTab === 'credit_notes' ? 'Search Credit Notes' : 'Search Invoices' }
   }
   if (pathname === '/invoices/new') {
     return { title: 'New Invoice', placeholder: 'Search Invoices' }
-  }
-  if (pathname.includes('/credit-note')) {
-    return { title: 'Issue Credit Note', placeholder: 'Search Invoices' }
   }
   if (pathname.startsWith('/credit-notes/')) {
     return { title: 'Credit Note Details', placeholder: 'Search Credit Notes' }
   }
   if (pathname === '/credit-notes') {
     return { title: 'Credit Notes', placeholder: 'Search Credit Notes' }
+  }
+  if (pathname.startsWith('/invoices/') && pathname.endsWith('/credit-note/new')) {
+    return { title: 'Issue Credit Note', placeholder: 'Search Invoices' }
   }
   if (pathname.startsWith('/invoices/')) {
     return { title: 'Invoice Details', placeholder: 'Search Invoices' }
@@ -59,6 +59,24 @@ const getPageTitleAndPlaceholder = (pathname: string): { title: string; placehol
   return { title: 'Invoice BizFolio', placeholder: 'Search...' }
 }
 
+export function resolveTopbarSearchHref(pathname: string, rawQuery: string, invoiceTab: string | null = null): string {
+  const q = rawQuery.trim()
+  if (pathname === '/customers' || pathname.startsWith('/customers/')) {
+    return q ? `/customers?q=${encodeURIComponent(q)}` : '/customers'
+  }
+  if (pathname === '/products' || pathname.startsWith('/products/')) {
+    return q ? `/products?q=${encodeURIComponent(q)}` : '/products'
+  }
+  if (
+    (pathname === '/invoices' && invoiceTab === 'credit_notes') ||
+    pathname === '/credit-notes' ||
+    pathname.startsWith('/credit-notes/')
+  ) {
+    return q ? `/invoices?tab=credit_notes&q=${encodeURIComponent(q)}` : '/invoices?tab=credit_notes'
+  }
+  return q ? `/invoices?q=${encodeURIComponent(q)}` : '/invoices'
+}
+
 export interface AppTopbarProps {
   /** Feature C: show the notifications bell (only for people who belong to a business). */
   readonly notificationsEnabled?: boolean
@@ -66,8 +84,10 @@ export interface AppTopbarProps {
 
 export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {}) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const invoiceTab = searchParams.get('tab')
   const router = useRouter()
-  const { title, placeholder } = getPageTitleAndPlaceholder(pathname)
+  const { title, placeholder } = getPageTitleAndPlaceholder(pathname, invoiceTab)
 
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -109,12 +129,7 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
 
   const handleSearchSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const q = searchQuery.trim()
-    if (q) {
-      router.push(`/invoices?search=${encodeURIComponent(q)}`)
-    } else {
-      router.push('/invoices')
-    }
+    router.push(resolveTopbarSearchHref(pathname, searchQuery, invoiceTab))
   }
 
   return (

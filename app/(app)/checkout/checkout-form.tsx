@@ -19,6 +19,7 @@ import { PaymentMethodCard } from './checkout-form/payment-method-card';
 import { ClaimSubmitCard } from './checkout-form/claim-submit-card';
 import { OrderSummaryCard } from './checkout-form/order-summary-card';
 import { useScreenshotUpload } from './checkout-form/use-screenshot-upload';
+import { usePaymentClipboard } from './checkout-form/use-payment-clipboard';
 import type { PlanPurchaseSummary } from './checkout-form/plan-change-note';
 
 interface CheckoutFormProps {
@@ -78,7 +79,7 @@ export function CheckoutForm({
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(normalizedInitialCycle);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi_qr');
 
-  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const { copiedField, copyError, copyToClipboard } = usePaymentClipboard();
   const [showUtrGuide, setShowUtrGuide] = useState<boolean>(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
 
@@ -184,13 +185,6 @@ export function CheckoutForm({
     setValue('payment_method', method);
   };
 
-  // Clipboard copy helper
-  const copyToClipboard = (text: string, fieldKey: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(fieldKey);
-    setTimeout(() => setCopiedField(null), 2000);
-  };
-
   // Form submission handler
   const onSubmit = (data: SubscriptionClaimInput) => {
     setFormError(null);
@@ -254,6 +248,7 @@ export function CheckoutForm({
           activePricePaise={activePricePaise}
           businessLegalName={business.legal_name}
           copiedField={copiedField}
+          copyError={copyError}
           copyToClipboard={copyToClipboard}
         />
 
