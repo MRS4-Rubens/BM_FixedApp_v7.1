@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { ArrowRight, CreditCard, Crown, LogOut, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { roleLabel } from '@/components/app/current-user-role'
@@ -80,6 +81,9 @@ export function AccountMenuBody({
   onSignOut: () => void
 }) {
   const { upgrade, statusTag } = display
+  // Settings keeps the selected tab in local state. A document navigation
+  // lets this shortcut reopen Billing even when its href is already current.
+  const BillingLink = usePathname() === '/settings' ? 'a' : Link
   return (
     <div>
       <div className="flex items-center gap-2.5 px-2 pt-1.5 pb-2">
@@ -112,10 +116,10 @@ export function AccountMenuBody({
           <span>Account Settings</span>
         </Link>
         {user?.role === 'owner' && (
-          <Link href="/settings?tab=billing-usage" onClick={onNavigate} className={rowCls}>
+          <BillingLink href="/settings?tab=billing-usage" onClick={onNavigate} className={rowCls}>
             <CreditCard className="size-3.5 text-muted-foreground" />
             <span>Billing & Plan</span>
-          </Link>
+          </BillingLink>
         )}
         <UpgradeRow upgrade={upgrade} onNavigate={onNavigate} />
       </div>
