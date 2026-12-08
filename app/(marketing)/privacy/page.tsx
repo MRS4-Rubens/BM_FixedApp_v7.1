@@ -78,7 +78,7 @@ const sections = [
         <li><strong>Use of retained data.</strong> Information retained for a legal or security reason may still be used for that purpose. Retention of Invoice BizFolio’s own records is separate from your business’s duty to maintain its own books and documents.</li>
       </ul>
       <p>Closing a workspace or withdrawing consent does not automatically erase every invoice, transaction record, backup or audit log.</p>
-      <p><strong>Post-closure deletion schedule.</strong> Data that is not a statutory record (for example your login account, team members, product catalogue, customers that never appeared on an invoice, logo and subscription payment screenshots) is erased within 30 days after your workspace is closed. <strong>Backup retention.</strong> Automated infrastructure database snapshots are retained on a rolling window (up to 7 days on our current hosting tier) for disaster recovery and expire automatically thereafter.</p>
+      <p><strong>Post-closure deletion schedule.</strong> Data that is not a statutory record (for example your login account, team members, product catalogue, customers that never appeared on an invoice, logo and subscription payment screenshots) is erased within 30 days after your workspace is closed. <strong>Backup retention.</strong> Neon keeps up to 6 hours of database restore history. Separately, we retain the newest 7 daily and 4 weekly copies of our encrypted database backups.</p>
     </>,
   },
   {
