@@ -37,11 +37,11 @@ export function UpgradePromptModal({
   const isClient = useIsClient();
   const isOwner = useIsOwner();
   const [selectedPlan, setSelectedPlan] = useState<'essentials' | 'professional'>(recommendedPlan);
-  const [prevRecommendedPlan, setPrevRecommendedPlan] = useState<'essentials' | 'professional'>(recommendedPlan);
+  const [previousPrompt, setPreviousPrompt] = useState({ isOpen, recommendedPlan });
 
-  if (recommendedPlan !== prevRecommendedPlan) {
-    setPrevRecommendedPlan(recommendedPlan);
-    setSelectedPlan(recommendedPlan);
+  if (isOpen !== previousPrompt.isOpen || recommendedPlan !== previousPrompt.recommendedPlan) {
+    setPreviousPrompt({ isOpen, recommendedPlan });
+    if (isOpen) setSelectedPlan(recommendedPlan);
   }
 
   if (!isClient) return null;
