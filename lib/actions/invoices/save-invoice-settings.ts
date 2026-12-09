@@ -55,7 +55,8 @@ export const saveInvoiceSettings = createAuthenticatedAction(
     revalidatePath('/invoices');
     revalidatePath('/invoices/new');
     revalidatePath('/credit-notes');
-    revalidatePath('/invoices/[id]/credit-note/new', 'page');
+    // Dynamic page cache tags include the route group.
+    revalidatePath('/(app)/invoices/[id]/credit-note/new', 'page');
 
     return { success: true };
   },
