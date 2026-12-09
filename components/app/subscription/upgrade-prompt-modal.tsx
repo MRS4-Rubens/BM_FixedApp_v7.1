@@ -32,14 +32,23 @@ export function UpgradePromptModal({
   title,
   description,
   featureName,
+  recommendedPlan = 'essentials',
 }: UpgradePromptModalProps) {
   const isClient = useIsClient();
   const isOwner = useIsOwner();
-  const [selectedPlan] = useState<'essentials'>('essentials');
+  const [selectedPlan, setSelectedPlan] = useState<'essentials' | 'professional'>(recommendedPlan);
+  const [previousPrompt, setPreviousPrompt] = useState({ isOpen, recommendedPlan });
+
+  if (isOpen !== previousPrompt.isOpen || recommendedPlan !== previousPrompt.recommendedPlan) {
+    setPreviousPrompt({ isOpen, recommendedPlan });
+    if (isOpen) setSelectedPlan(recommendedPlan);
+  }
 
   if (!isClient) return null;
 
-  const activeFeatures = PLAN_CATALOG.essentials.features;
+  const activePlan = PLAN_CATALOG[selectedPlan];
+  const activeFeatures = activePlan.features;
+  const activeMonthlyPrice = selectedPlan === 'professional' ? PROFESSIONAL_MONTHLY : ESSENTIALS_MONTHLY;
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -67,9 +76,16 @@ export function UpgradePromptModal({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {/* Card 1: Essentials Pro Plan */}
-                  <div
-                    className="relative rounded-xl border px-2.5 py-1.5 sm:px-2.5 sm:py-2 select-none text-left border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/30 shadow-xs"
+                  {/* Card 1: Essentials Plan */}
+                  <button
+                    type="button"
+                    aria-pressed={selectedPlan === 'essentials'}
+                    onClick={() => setSelectedPlan('essentials')}
+                    className={`relative rounded-xl border px-2.5 py-1.5 sm:px-2.5 sm:py-2 select-none text-left shadow-xs transition-colors cursor-pointer ${
+                      selectedPlan === 'essentials'
+                        ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/30'
+                        : 'border-slate-200/80 bg-slate-50/70 hover:border-indigo-300'
+                    }`}
                   >
                     <div className="flex items-center gap-[7px] mb-1">
                       <span className="text-xs sm:text-[12.5px] font-black tracking-tight text-slate-900 uppercase font-heading">
@@ -96,11 +112,18 @@ export function UpgradePromptModal({
                     <div className="text-[10.5px] sm:text-[11px] font-bold text-emerald-700">
                       Save {ESSENTIALS_YEARLY.savingsPercent}% on Annual ({ESSENTIALS_YEARLY.headline}/mo)
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Card 2: Professional (Active) */}
-                  <div
-                    className="relative rounded-xl border px-2.5 py-1.5 sm:px-2.5 sm:py-2 select-none text-left border-slate-200/80 bg-slate-50/70 shadow-xs"
+                  {/* Card 2: Professional Plan */}
+                  <button
+                    type="button"
+                    aria-pressed={selectedPlan === 'professional'}
+                    onClick={() => setSelectedPlan('professional')}
+                    className={`relative rounded-xl border px-2.5 py-1.5 sm:px-2.5 sm:py-2 select-none text-left shadow-xs transition-colors cursor-pointer ${
+                      selectedPlan === 'professional'
+                        ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/30'
+                        : 'border-slate-200/80 bg-slate-50/70 hover:border-indigo-300'
+                    }`}
                   >
                     <div className="flex items-center gap-[7px] mb-1">
                       <span className="text-xs sm:text-[12.5px] font-black tracking-tight text-slate-900 uppercase font-heading">
@@ -126,26 +149,14 @@ export function UpgradePromptModal({
                     <div className="text-[10.5px] sm:text-[11px] font-bold text-emerald-700">
                       Save {PROFESSIONAL_YEARLY.savingsPercent}% on Annual ({PROFESSIONAL_YEARLY.headline}/mo)
                     </div>
-
-                    {isOwner && (
-                      <div className="mt-1.5 pt-1 border-t border-slate-200/60">
-                        <Link
-                          href="/checkout?plan=professional"
-                          onClick={onClose}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
-                        >
-                          Upgrade to Professional <ArrowRight className="size-3" />
-                        </Link>
-                      </div>
-                    )}
-                  </div>
+                  </button>
                 </div>
               </div>
 
               {/* Dynamic Feature Highlights from PLAN_CATALOG */}
               <div className="space-y-1.5 pt-0.5">
                 <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-slate-600">
-                  What you unlock with Essentials Pro:
+                  What you unlock with {activePlan.name}:
                 </p>
                 <ul className="space-y-1.5">
                   {activeFeatures.map((feat, idx) => (
@@ -181,7 +192,7 @@ export function UpgradePromptModal({
                     >
                       <Sparkles className="size-3.5 sm:size-4 text-amber-300 shrink-0" />
                       <span className="truncate">
-                        Upgrade to {PLAN_CATALOG.essentials.name} ({ESSENTIALS_MONTHLY.headline}/mo)
+                        Upgrade to {activePlan.name} ({activeMonthlyPrice.headline}/mo)
                       </span>
                       <ArrowRight className="size-3.5 sm:size-4 shrink-0" />
                     </Button>
