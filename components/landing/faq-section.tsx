@@ -1,7 +1,7 @@
 import { ChevronDown, CircleHelp } from 'lucide-react'
 import { PLAN_CATALOG } from '@/lib/subscriptions/plan-catalog'
 
-const paidPlanNames = `${PLAN_CATALOG.essentials.name} and ${PLAN_CATALOG.professional.name}`
+const PAID_PLANS_LABEL = `${PLAN_CATALOG.essentials.name} and ${PLAN_CATALOG.professional.name} plans`
 
 const questions = [
   {
@@ -10,7 +10,7 @@ const questions = [
   },
   {
     question: 'Can I export data for my CA?',
-    answer: `Yes. In Reports, you can download a sales report in Excel and share it with your CA. Excel exports are available on the ${paidPlanNames} plans and during the free trial.`,
+    answer: `Yes. In Reports, you can download a sales report in Excel and share it with your CA. Excel exports are available on ${PAID_PLANS_LABEL} and during the free trial.`,
   },
   {
     question: 'Is my business data secure?',
@@ -18,7 +18,7 @@ const questions = [
   },
   {
     question: 'Is WhatsApp sharing free?',
-    answer: `WhatsApp invoice sharing is included with the ${paidPlanNames} plans and during the free trial.`,
+    answer: `WhatsApp invoice sharing is included with ${PAID_PLANS_LABEL} and during the free trial.`,
   },
 ]
 
