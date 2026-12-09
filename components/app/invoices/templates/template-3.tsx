@@ -102,10 +102,8 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
   return (
     <div className={`template-3-root border-2 ${PAD_STYLES.skeletonBorder} p-4 bg-white print:p-0 print:border-none print:shadow-none`}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap');
-
         .template-3-root {
-          font-family: 'Century Schoolbook', 'Century', 'Lora', 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
+          font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
         }
 
         @media print {

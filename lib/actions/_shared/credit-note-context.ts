@@ -31,12 +31,40 @@ export async function loadCreditContext(
   executor: DbExecutor,
   args: LoadCreditContextArgs,
 ): Promise<CreditContext> {
-  // 1. Select original invoice line items
-  const origRows = await executor
-    .select()
-    .from(invoiceLineItems)
-    .where(eq(invoiceLineItems.invoice_id, args.invoiceId))
-    .orderBy(invoiceLineItems.sort_order);
+  // 1-3. Fetch original line items, other non-voided credit note lines, and grand total in parallel
+  const noteConditions = [
+    eq(creditNotes.business_id, args.businessId),
+    eq(creditNotes.original_invoice_id, args.invoiceId),
+    ne(creditNotes.status, 'voided'),
+  ];
+  if (args.excludeCreditNoteId) {
+    noteConditions.push(ne(creditNotes.id, args.excludeCreditNoteId));
+  }
+
+  const [origRows, creditedQueryRows, [grandTotalRow]] = await Promise.all([
+    executor
+      .select()
+      .from(invoiceLineItems)
+      .where(eq(invoiceLineItems.invoice_id, args.invoiceId))
+      .orderBy(invoiceLineItems.sort_order),
+    executor
+      .select({
+        original_line_item_id: creditNoteLineItems.original_line_item_id,
+        quantity: creditNoteLineItems.quantity,
+        discount_paise: creditNoteLineItems.discount_paise,
+        taxable_value_paise: creditNoteLineItems.taxable_value_paise,
+        cgst_paise: creditNoteLineItems.cgst_paise,
+        sgst_paise: creditNoteLineItems.sgst_paise,
+        igst_paise: creditNoteLineItems.igst_paise,
+      })
+      .from(creditNoteLineItems)
+      .innerJoin(creditNotes, eq(creditNotes.id, creditNoteLineItems.credit_note_id))
+      .where(and(...noteConditions)),
+    executor
+      .select({ total: sql<string | number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)` })
+      .from(creditNotes)
+      .where(and(...noteConditions)),
+  ]);
 
   let invoiceExactTotalPaise = 0;
   const originals: OriginalLineState[] = origRows.map((row): OriginalLineState => {
@@ -59,30 +87,6 @@ export async function loadCreditContext(
     };
   });
 
-  // 2. Select credited rows from other active/draft (non-voided) credit notes
-  const noteConditions = [
-    eq(creditNotes.business_id, args.businessId),
-    eq(creditNotes.original_invoice_id, args.invoiceId),
-    ne(creditNotes.status, 'voided'),
-  ];
-  if (args.excludeCreditNoteId) {
-    noteConditions.push(ne(creditNotes.id, args.excludeCreditNoteId));
-  }
-
-  const creditedQueryRows = await executor
-    .select({
-      original_line_item_id: creditNoteLineItems.original_line_item_id,
-      quantity: creditNoteLineItems.quantity,
-      discount_paise: creditNoteLineItems.discount_paise,
-      taxable_value_paise: creditNoteLineItems.taxable_value_paise,
-      cgst_paise: creditNoteLineItems.cgst_paise,
-      sgst_paise: creditNoteLineItems.sgst_paise,
-      igst_paise: creditNoteLineItems.igst_paise,
-    })
-    .from(creditNoteLineItems)
-    .innerJoin(creditNotes, eq(creditNotes.id, creditNoteLineItems.credit_note_id))
-    .where(and(...noteConditions));
-
   let otherCreditNotesExactPaise = 0;
   const creditedRows: CreditedLineRow[] = creditedQueryRows.map((row): CreditedLineRow => {
     otherCreditNotesExactPaise +=
@@ -97,12 +101,6 @@ export async function loadCreditContext(
       igstPaise: row.igst_paise,
     };
   });
-
-  // 3. Aggregate grand total across the same credit notes
-  const [grandTotalRow] = await executor
-    .select({ total: sql<string | number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)` })
-    .from(creditNotes)
-    .where(and(...noteConditions));
 
   const otherCreditNotesGrandPaise = Number(grandTotalRow?.total ?? 0);
 

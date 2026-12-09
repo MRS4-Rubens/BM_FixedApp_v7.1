@@ -27,5 +27,5 @@ export const getAllUsers = createAuthenticatedAction(
     return results;
   },
   'get-all-users',
-  { requirePlatformAdmin: true }
+  { requirePlatformAdmin: true, rateLimit: false }
 );

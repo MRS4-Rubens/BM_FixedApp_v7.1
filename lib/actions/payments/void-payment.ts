@@ -10,7 +10,7 @@ import { withTransactionRetry } from '@/lib/db/transaction';
 import { voidPaymentInTransaction } from '@/lib/invoices/payment-tx';
 import { sensitiveActionLimiter } from '@/lib/rate-limit/upstash';
 import { voidPaymentSchema } from '@/lib/validations/payment';
-import { revalidatePath } from 'next/cache';
+import { revalidateAfterCommit } from '@/lib/actions/_shared/revalidate-after-commit';
 
 /**
  * Enterprise-grade Audited Payment Void Action (Anti-Fraud & MCA Rule 3 Compliant).
@@ -38,8 +38,7 @@ export const voidPayment = createAuthenticatedAction(
         ),
       );
 
-      revalidatePath('/invoices');
-      revalidatePath(`/invoices/${result.invoiceId}`);
+      revalidateAfterCommit('void-payment', ['/invoices', `/invoices/${result.invoiceId}`]);
 
       return {
         success: result.success,

@@ -34,6 +34,8 @@ vi.mock('@/lib/rate-limit/upstash', () => ({
 vi.mock('@/lib/actions/_shared/logger', () => ({ logError: () => undefined }));
 
 import { getGstr1ExportData, type Gstr1ExportData } from '@/lib/actions/reports/get-gstr1-data';
+import { getItrExportData } from '@/lib/actions/reports/get-itr-data';
+import { getExportData } from '@/lib/actions/reports/get-export-data';
 import { writeGstr1Workbook } from '@/lib/excel/build-gstr1-report';
 import { loadWorkbook, writeToBuffer } from '@/tests/helpers/xlsx-dump';
 
@@ -220,6 +222,28 @@ describe('COMP-002: GSTR-1 B2CL threshold (effective-dated) and CDNUR', () => {
 
   afterAll(async () => {
     await pg.close();
+  });
+
+  it('preserves Sales Register credit notes and ITR receipts with grouped queries', async () => {
+    await pg.query(
+      `insert into payments (business_id, invoice_id, amount_paise, kind, payment_date, payment_method)
+       select $1, id, receipt.amount, receipt.kind, '2024-10-28'::date, receipt.method::payment_method
+       from invoices
+       cross join (values (10000, 'payment', 'upi'), (20000, 'payment', 'upi'),
+                          (5000, 'refund', 'upi'), (6000, 'payment', 'cash')) as receipt(amount, kind, method)
+       where business_id = $1 and invoice_number = 'INV-B2B-5L'`,
+      [businessId],
+    );
+
+    const input = { startDate: '2024-07-01', endDate: '2024-12-31', label: 'Test period' };
+    const [sales, itr] = await Promise.all([getExportData(input), getItrExportData(input)]);
+    if (!sales.success || !itr.success) throw new Error('Expected both report exports to succeed');
+
+    expect(sales.data.invoices).toHaveLength(10);
+    expect(sales.data.creditNotes).toHaveLength(6);
+    expect(sales.data.creditNotes.map((row) => row.credit_note_number)).not.toContain('CN-F-VOID');
+    expect(itr.data.invoices.find((row) => row.invoice_number === 'INV-B2B-5L')?.grand_total_paise).toBe(45_000_000);
+    expect(itr.data.turnover44Ad).toMatchObject({ digitalReceiptsPaise: 25000, cashReceiptsPaise: 6000 });
   });
 
   const taxableOf = (grandPaise: number): number => split18(grandPaise).taxable;

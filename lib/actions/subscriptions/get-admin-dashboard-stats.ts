@@ -11,44 +11,62 @@ import { getIstDateParts } from '@/lib/invoices/ist-date';
 export const getAdminDashboardStats = createAuthenticatedAction(
   z.object({}),
   async () => {
-    // 1. Query aggregate stats
-    const totalBusinessesResult = await db.select({ count: sql<number>`count(*)` }).from(businesses);
-    // BR-01: "active subscriptions" = PAYING businesses now: status active, a paid plan, and an end date that has not
-    // passed (or none). A Free business can carry status 'active', and a lapsed paid plan stays 'active' until the
-    // daily job expires it; neither is a paying customer.
-    const activeSubsResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(businesses)
-      .where(
-        and(
-          eq(businesses.subscription_status, 'active'),
-          inArray(businesses.subscription_plan, [...PAID_PLAN_NAMES]),
-          or(isNull(businesses.subscription_ends_at), gt(businesses.subscription_ends_at, new Date())),
-        ),
-      );
+    const now = new Date();
+    const activeSubCondition = and(
+      eq(businesses.subscription_status, 'active'),
+      inArray(businesses.subscription_plan, [...PAID_PLAN_NAMES]),
+      or(isNull(businesses.subscription_ends_at), gt(businesses.subscription_ends_at, now)),
+    );
 
-    const totalRevenueResult = await db
-      .select({ total: sql<number>`coalesce(sum(${subscriptionRequests.amount_paise}), 0)` })
-      .from(subscriptionRequests)
-      .where(eq(subscriptionRequests.status, 'approved'));
+    // 1. Run all aggregate queries in parallel (collapsed from 7 sequential queries to 5 concurrent queries)
+    const [
+      [businessCountsRow],
+      [requestCountsRow],
+      [platformInvoicesRow],
+      planDistributionResult,
+      monthlyRevenueRows,
+    ] = await Promise.all([
+      db
+        .select({
+          totalBusinesses: sql<number>`count(*)::int`,
+          // BR-01: "active subscriptions" = PAYING businesses now (paid plan, active, not expired)
+          activeSubscriptions: sql<number>`count(*) filter (where ${activeSubCondition})::int`,
+        })
+        .from(businesses),
 
-    const pendingRequestsResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(subscriptionRequests)
-      .where(eq(subscriptionRequests.status, 'pending'));
+      db
+        .select({
+          totalRevenuePaise: sql<number>`coalesce(sum(${subscriptionRequests.amount_paise}) filter (where ${eq(subscriptionRequests.status, 'approved')}), 0)::bigint`,
+          pendingRequestsCount: sql<number>`count(*) filter (where ${eq(subscriptionRequests.status, 'pending')})::int`,
+        })
+        .from(subscriptionRequests),
 
-    const platformInvoicesResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(invoices);
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(invoices),
 
-    // 2. Query plan distribution
-    const planDistributionResult = await db
-      .select({
-        plan: businesses.subscription_plan,
-        count: sql<number>`count(*)`,
-      })
-      .from(businesses)
-      .groupBy(businesses.subscription_plan);
+      db
+        .select({
+          plan: businesses.subscription_plan,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(businesses)
+        .groupBy(businesses.subscription_plan),
+
+      // Monthly revenue trend for the last 6 calendar months
+      db
+        .select({
+          // BUG-03: months in India time (the database session runs in UTC).
+          monthSort: sql<string>`to_char(${subscriptionRequests.created_at} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')`,
+          revenuePaise: sql<number>`coalesce(sum(${subscriptionRequests.amount_paise}), 0)`,
+          claimCount: sql<number>`count(*)`,
+        })
+        .from(subscriptionRequests)
+        // BR-01: a manual plan override is saved as a ₹0 'approved' row; it is not a payment claim, so it must not
+        // raise the monthly claim count (its ₹0 never changed the revenue).
+        .where(and(eq(subscriptionRequests.status, 'approved'), ne(subscriptionRequests.payment_method, 'manual_override')))
+        .groupBy(sql`to_char(${subscriptionRequests.created_at} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')`),
+    ]);
 
     const planMap: Record<string, number> = {
       trial: 0,
@@ -63,20 +81,6 @@ export const getAdminDashboardStats = createAuthenticatedAction(
       }
     }
 
-    // 3. Monthly revenue trend for the last 6 calendar months
-    const monthlyRevenueRows = await db
-      .select({
-        // BUG-03: months in India time (the database session runs in UTC).
-        monthSort: sql<string>`to_char(${subscriptionRequests.created_at} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')`,
-        revenuePaise: sql<number>`coalesce(sum(${subscriptionRequests.amount_paise}), 0)`,
-        claimCount: sql<number>`count(*)`,
-      })
-      .from(subscriptionRequests)
-      // BR-01: a manual plan override is saved as a ₹0 'approved' row; it is not a payment claim, so it must not
-      // raise the monthly claim count (its ₹0 never changed the revenue).
-      .where(and(eq(subscriptionRequests.status, 'approved'), ne(subscriptionRequests.payment_method, 'manual_override')))
-      .groupBy(sql`to_char(${subscriptionRequests.created_at} AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')`);
-
     const revenueByMonthSort = new Map<string, { revenuePaise: number; claimCount: number }>();
     for (const row of monthlyRevenueRows) {
       revenueByMonthSort.set(row.monthSort, {
@@ -85,7 +89,7 @@ export const getAdminDashboardStats = createAuthenticatedAction(
       });
     }
 
-    const { year: nowYear, month: nowMonth } = getIstDateParts(new Date());
+    const { year: nowYear, month: nowMonth } = getIstDateParts(now);
     const last6Months = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(Date.UTC(nowYear, nowMonth - 1 - i, 1));
@@ -101,15 +105,15 @@ export const getAdminDashboardStats = createAuthenticatedAction(
     }
 
     return {
-      totalBusinesses: Number(totalBusinessesResult[0]?.count || 0),
-      activeSubscriptions: Number(activeSubsResult[0]?.count || 0),
-      totalRevenuePaise: Number(totalRevenueResult[0]?.total || 0),
-      pendingRequestsCount: Number(pendingRequestsResult[0]?.count || 0),
-      platformInvoiceCount: Number(platformInvoicesResult[0]?.count || 0),
+      totalBusinesses: Number(businessCountsRow?.totalBusinesses ?? 0),
+      activeSubscriptions: Number(businessCountsRow?.activeSubscriptions ?? 0),
+      totalRevenuePaise: Number(requestCountsRow?.totalRevenuePaise ?? 0),
+      pendingRequestsCount: Number(requestCountsRow?.pendingRequestsCount ?? 0),
+      platformInvoiceCount: Number(platformInvoicesRow?.count ?? 0),
       planDistribution: planMap,
       monthlyRevenue: last6Months,
     };
   },
   'get-admin-dashboard-stats',
-  { requirePlatformAdmin: true }
+  { requirePlatformAdmin: true, rateLimit: false }
 );

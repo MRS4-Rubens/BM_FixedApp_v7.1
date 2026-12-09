@@ -28,14 +28,22 @@ import {
   ArrowRight,
   PenLine,
 } from 'lucide-react';
-import { InvoiceFormatGuideModal } from './invoice-format-guide-modal';
+import dynamic from 'next/dynamic';
 import {
   canUseTemplate,
   canCustomizeInvoiceNumberFormat,
   checkAccountNotSuspended,
 } from '@/lib/subscriptions/entitlements';
-import { UpgradePromptModal } from '@/components/app/subscription/upgrade-prompt-modal';
 import { TemplateSelector } from '@/components/app/invoices/template-selector';
+
+const InvoiceFormatGuideModal = dynamic(
+  () => import('./invoice-format-guide-modal').then((m) => m.InvoiceFormatGuideModal),
+  { ssr: false },
+);
+const UpgradePromptModal = dynamic(
+  () => import('@/components/app/subscription/upgrade-prompt-modal').then((m) => m.UpgradePromptModal),
+  { ssr: false },
+);
 import { Tooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { SignatureSettingsPanel } from './signature-settings-panel';
 import {
@@ -860,34 +868,40 @@ export function InvoiceSettingsForm({
         </div>
       </form>
 
-      <InvoiceFormatGuideModal
-        isOpen={isFormatGuideOpen}
-        onClose={() => setIsFormatGuideOpen(false)}
-        onSelectPreset={handleSelectFormatPreset}
-        currentFyLabel={currentFyLabel}
-        canCustomize={canCustomize}
-        onUpgradeClick={() => setShowFormatUpgradeModal(true)}
-      />
+      {isFormatGuideOpen && (
+        <InvoiceFormatGuideModal
+          isOpen={isFormatGuideOpen}
+          onClose={() => setIsFormatGuideOpen(false)}
+          onSelectPreset={handleSelectFormatPreset}
+          currentFyLabel={currentFyLabel}
+          canCustomize={canCustomize}
+          onUpgradeClick={() => setShowFormatUpgradeModal(true)}
+        />
+      )}
 
-      <UpgradePromptModal
-        isOpen={showTemplateUpgradeModal}
-        onClose={() => setShowTemplateUpgradeModal(false)}
-        title="Unlock Premium Print Templates"
-        featureName="All 4 Traditional &amp; Book Depot Templates"
-        description="Upgrade to Essentials Pro (₹399/mo) to unlock authentic Book Depot, Carbon Pad, and Modern GST invoice print templates."
-        recommendedPlan="essentials"
-        ctaText="Upgrade to Essentials Pro (₹399/mo)"
-      />
+      {showTemplateUpgradeModal && (
+        <UpgradePromptModal
+          isOpen={showTemplateUpgradeModal}
+          onClose={() => setShowTemplateUpgradeModal(false)}
+          title="Unlock Premium Print Templates"
+          featureName="All 4 Traditional &amp; Book Depot Templates"
+          description="Upgrade to Essentials Pro (₹399/mo) to unlock authentic Book Depot, Carbon Pad, and Modern GST invoice print templates."
+          recommendedPlan="essentials"
+          ctaText="Upgrade to Essentials Pro (₹399/mo)"
+        />
+      )}
 
-      <UpgradePromptModal
-        isOpen={showFormatUpgradeModal}
-        onClose={() => setShowFormatUpgradeModal(false)}
-        title="Unlock Custom Invoice Number Formats"
-        featureName="Custom Invoice Series &amp; Brand Prefixes"
-        description="Upgrade to Essentials Pro (₹399/mo) to personalize your invoice numbering with your own brand initials (e.g. MBS/{FY}/{SEQ:4}), compact dash, monthly dispatch, and daily walk-in series."
-        recommendedPlan="essentials"
-        ctaText="Upgrade to Essentials Pro (₹399/mo)"
-      />
+      {showFormatUpgradeModal && (
+        <UpgradePromptModal
+          isOpen={showFormatUpgradeModal}
+          onClose={() => setShowFormatUpgradeModal(false)}
+          title="Unlock Custom Invoice Number Formats"
+          featureName="Custom Invoice Series &amp; Brand Prefixes"
+          description="Upgrade to Essentials Pro (₹399/mo) to personalize your invoice numbering with your own brand initials (e.g. MBS/{FY}/{SEQ:4}), compact dash, monthly dispatch, and daily walk-in series."
+          recommendedPlan="essentials"
+          ctaText="Upgrade to Essentials Pro (₹399/mo)"
+        />
+      )}
       </div>
     </TooltipProvider>
   );

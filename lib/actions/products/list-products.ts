@@ -148,4 +148,5 @@ export const listProducts = createAuthenticatedAction(
     };
   },
   'list-products',
+  { rateLimit: false },
 );

@@ -108,7 +108,8 @@ export function InvoiceForm({
     name: 'line_items',
   });
 
-  const lineItems = useWatch({ control, name: 'line_items' }) || [];
+  const watchedLineItems = useWatch({ control, name: 'line_items' });
+  const lineItems = useMemo(() => watchedLineItems ?? [], [watchedLineItems]);
   const invoiceDateVal = useWatch({ control, name: 'invoice_date' }) || '';
   const billingNameVal = useWatch({ control, name: 'billing_name' }) || '';
   const placeOfSupplyStateCodeVal = useWatch({ control, name: 'place_of_supply_state_code' }) || business.state_code;
@@ -204,41 +205,39 @@ export function InvoiceForm({
   });
 
   const {
-    taxResult,
-    supplyType,
-    totalTaxable,
-    totalCGST,
-    totalSGST,
-    totalIGST,
-    roundOff,
-    grandTotal,
-    gstBreakdownMap,
-    sortedGstRates,
-  } = computeInvoiceTaxPreview({
-    lineItems,
-    taxRates,
-    sellerStateCode: business.state_code,
-    placeOfSupplyStateCode: placeOfSupplyStateCodeVal,
-    gstRateType: gstRateTypeVal,
-  });
+    taxResult, supplyType, totalTaxable, totalCGST, totalSGST,
+    totalIGST, roundOff, grandTotal, gstBreakdownMap, sortedGstRates,
+  } = useMemo(
+    () => computeInvoiceTaxPreview({
+      lineItems,
+      taxRates,
+      sellerStateCode: business.state_code,
+      placeOfSupplyStateCode: placeOfSupplyStateCodeVal,
+      gstRateType: gstRateTypeVal,
+    }),
+    [lineItems, taxRates, business.state_code, placeOfSupplyStateCodeVal, gstRateTypeVal],
+  );
 
   const validationErrors = collectValidationErrors(errors);
 
-  const previewInvoiceData = buildPreviewInvoiceData({
-    initialId: initialData?.id,
-    business,
-    watchLineItems: lineItems,
-    watchPlaceOfSupplyState: placeOfSupplyStateCodeVal,
-    watchBillingName: billingNameVal,
-    watchBillingGstin,
-    watchInvoiceDate: invoiceDateVal,
-    watchTemplate,
-    gstRateTypeVal,
-    taxRates,
-    selectedCustomer,
-    invoiceNumberFormatPreview,
-    signatureDataUri,
-  });
+  const previewInvoiceData = useMemo(
+    () => (isPreviewOpen ? buildPreviewInvoiceData({
+      initialId: initialData?.id,
+      business,
+      watchLineItems: lineItems,
+      watchPlaceOfSupplyState: placeOfSupplyStateCodeVal,
+      watchBillingName: billingNameVal,
+      watchBillingGstin,
+      watchInvoiceDate: invoiceDateVal,
+      watchTemplate,
+      gstRateTypeVal,
+      taxRates,
+      selectedCustomer,
+      invoiceNumberFormatPreview,
+      signatureDataUri,
+    }) : null),
+    [isPreviewOpen, initialData?.id, business, lineItems, placeOfSupplyStateCodeVal, billingNameVal, watchBillingGstin, invoiceDateVal, watchTemplate, gstRateTypeVal, taxRates, selectedCustomer, invoiceNumberFormatPreview, signatureDataUri],
+  );
 
   return (
     <FormProvider {...methods}>

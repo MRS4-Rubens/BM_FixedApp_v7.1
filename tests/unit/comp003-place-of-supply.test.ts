@@ -136,13 +136,14 @@ describe('COMP-003: Place of supply unit tests', () => {
       const idxResolvePoS = source.indexOf('resolveDraftPlaceOfSupply(');
       const idxCalcTax = source.indexOf('calculateInvoiceTaxOrActionError(');
       const idxAssertTotals = source.indexOf('assertDraftTotalsMatch(');
-      const idxUpdateLineItems = source.indexOf('tx.update(invoiceLineItems)');
+      const lineItemWrites = Array.from(source.matchAll(/\btx\s*\.\s*update\(invoiceLineItems\)|\bUPDATE\s+\$\{invoiceLineItems\}/g));
 
       expect(idxFindCustomer).toBeGreaterThan(0);
       expect(idxResolvePoS).toBeGreaterThan(idxFindCustomer);
       expect(idxCalcTax).toBeGreaterThan(idxResolvePoS);
       expect(idxAssertTotals).toBeGreaterThan(idxCalcTax);
-      expect(idxUpdateLineItems).toBeGreaterThan(idxAssertTotals);
+      expect(lineItemWrites).toHaveLength(2); // Single-row and batched write paths.
+      for (const write of lineItemWrites) expect(write.index).toBeGreaterThan(idxAssertTotals);
     });
 
     it('remains pure and does not import revalidatePath', () => {

@@ -55,18 +55,12 @@ export default async function SettingsPage({
     currentMonthLabel: '',
   };
 
+  let identityLocked = false;
+
   if (appUser.business_id) {
     business = await getCurrentBusiness();
 
     if (business) {
-      if (business.signature_storage_key) {
-        try {
-          signatureDataUri = await loadSignatureDataUri(business.signature_storage_key);
-        } catch {
-          signatureDataUri = null;
-        }
-      }
-
       const monthRange = getCurrentMonthRange();
       usageStats.currentMonthLabel = monthRange.label;
 
@@ -78,6 +72,8 @@ export default async function SettingsPage({
         teamMembersRes,
         customersRes,
         productsRes,
+        loadedSignatureDataUri,
+        hasFinalized,
       ] = await Promise.all([
         canViewBilling ? getCurrentBusinessPaymentReference() : null,
         canViewBilling ? db
@@ -117,10 +113,16 @@ export default async function SettingsPage({
           .select({ count: sql<number>`count(*)` })
           .from(products)
           .where(eq(products.business_id, business.id)),
+        business.signature_storage_key
+          ? loadSignatureDataUri(business.signature_storage_key).catch(() => null)
+          : Promise.resolve(null),
+        hasFinalizedInvoices(db, business.id),
       ]);
 
       activePaymentReference = paymentReference;
       subscriptionHistory = historyRows;
+      signatureDataUri = loadedSignatureDataUri;
+      identityLocked = hasFinalized;
 
       usageStats.invoicesThisMonth = invoicesMonthRes;
       usageStats.invoicesTotal = Number(invoicesTotalRes[0]?.count || 0);
@@ -130,7 +132,6 @@ export default async function SettingsPage({
     }
   }
 
-  const identityLocked = business ? await hasFinalizedInvoices(db, business.id) : false;
   const currentFyLabel = getCurrentFinancialYearLabel();
   const nowMs = getRequestTimeMs();
 

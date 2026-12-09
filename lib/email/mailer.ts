@@ -98,8 +98,18 @@ async function buildBody(message: MailMessage): Promise<BuildOutcome> {
     return { ok: false, error: { name: 'invalid_recipient', message: 'A recipient address is not valid.' } };
   }
 
-  const htmlContent = message.html ?? (message.react ? await render(message.react) : undefined);
-  const textContent = message.text ?? (message.react ? await render(message.react, { plainText: true }) : undefined);
+  const [htmlContent, textContent] = await Promise.all([
+    message.html !== undefined
+      ? Promise.resolve(message.html)
+      : message.react
+        ? render(message.react)
+        : Promise.resolve(undefined),
+    message.text !== undefined
+      ? Promise.resolve(message.text)
+      : message.react
+        ? render(message.react, { plainText: true })
+        : Promise.resolve(undefined),
+  ]);
   if (htmlContent === undefined && textContent === undefined) {
     return { ok: false, error: { name: 'missing_content', message: 'The e-mail has no content.' } };
   }

@@ -51,6 +51,7 @@ export const listPayments = createAuthenticatedAction(
     return data;
   },
   'list-payments',
+  { rateLimit: false },
 );
 
 export type PaymentListItem = Extract<

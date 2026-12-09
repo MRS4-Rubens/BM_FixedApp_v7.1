@@ -7,11 +7,12 @@ import { eq } from 'drizzle-orm';
 import { exportLimiter } from '@/lib/rate-limit/upstash';
 import { enforceRateLimit } from '@/lib/rate-limit/enforce';
 import { actionErrorResponse, jsonError, rateLimitedResponse } from '@/lib/http/route-errors';
-import { getExportData } from '@/lib/actions/reports/get-export-data';
+import { ActionError } from '@/lib/actions/_shared/errors';
+import { buildSalesRegisterExportData } from '@/lib/actions/reports/get-export-data';
 import { writeSalesRegisterWorkbook } from '@/lib/excel/build-sales-register';
-import { getItrExportData } from '@/lib/actions/reports/get-itr-data';
+import { buildItrExportData } from '@/lib/actions/reports/get-itr-data';
 import { writeItrReportWorkbook } from '@/lib/excel/build-itr-report';
-import { getGstr1ExportData } from '@/lib/actions/reports/get-gstr1-data';
+import { buildGstr1ExportData } from '@/lib/actions/reports/get-gstr1-data';
 import { writeGstr1Workbook } from '@/lib/excel/build-gstr1-report';
 import { writeHsnWorkbook } from '@/lib/excel/build-hsn-report';
 import { canExportStatutoryReport, checkAccountNotSuspended } from '@/lib/subscriptions/entitlements';
@@ -45,10 +46,17 @@ async function handleExport(request: NextRequest): Promise<Response> {
     return jsonError(400, 'Set up your business profile first.', 'NO_BUSINESS_LINKED');
   }
 
-  // 2. Entitlement check for statutory Excel reports
+  // 2. Fetch business profile + entitlement columns in one query
   const bizResult = await db
     .select({
       ...PLAN_SOURCE_COLUMNS,
+      id: businesses.id,
+      legal_name: businesses.legal_name,
+      trade_name: businesses.trade_name,
+      gstin: businesses.gstin,
+      pan: businesses.pan,
+      state_code: businesses.state_code,
+      invoice_number_format: businesses.invoice_number_format,
     })
     .from(businesses)
     .where(eq(businesses.id, appUser.business_id))
@@ -58,12 +66,14 @@ async function handleExport(request: NextRequest): Promise<Response> {
     return jsonError(404, 'Business profile not found.', 'BUSINESS_NOT_FOUND');
   }
 
-  const suspended = checkAccountNotSuspended(bizResult[0]);
+  const business = bizResult[0];
+
+  const suspended = checkAccountNotSuspended(business);
   if (!suspended.allowed) {
     return jsonError(403, suspended.reason ?? 'This account is suspended. Please contact support.', suspended.code ?? 'ACCOUNT_SUSPENDED');
   }
 
-  const exportCheck = canExportStatutoryReport(bizResult[0]);
+  const exportCheck = canExportStatutoryReport(business);
   if (!exportCheck.allowed) {
     return jsonError(403, exportCheck.reason ?? 'Your plan does not include statutory exports.', exportCheck.code ?? 'PLAN_LIMIT');
   }
@@ -97,44 +107,24 @@ async function handleExport(request: NextRequest): Promise<Response> {
   const { startDate, endDate, label, type } = parsed.data;
   const sanitizedLabel = label.replace(/[\/\s]/g, '-');
 
-  // 3. Dispatch based on report type
+  // 3. Dispatch based on report type using shared builders (no duplicate auth/DB/Redis checks)
   if (type === 'gstr1') {
-    const gstr1DataRes = await getGstr1ExportData({ startDate, endDate, label });
-    if (!gstr1DataRes.success) {
-      return actionErrorResponse(gstr1DataRes.error);
-    }
-
-    const gstr1Data = gstr1DataRes.data;
+    const gstr1Data = await buildGstr1ExportData(business, { startDate, endDate, label });
     return xlsxStreamResponse((stream) => writeGstr1Workbook(gstr1Data, stream), `GSTR1-${sanitizedLabel}.xlsx`);
   }
 
   if (type === 'itr_report') {
-    const itrDataRes = await getItrExportData({ startDate, endDate, label });
-    if (!itrDataRes.success) {
-      return actionErrorResponse(itrDataRes.error);
-    }
-
-    const itrData = itrDataRes.data;
+    const itrData = await buildItrExportData(business, { startDate, endDate, label });
     return xlsxStreamResponse((stream) => writeItrReportWorkbook(itrData, stream), `ITR-Report-${sanitizedLabel}.xlsx`);
   }
 
   if (type === 'hsn_summary') {
-    const gstr1DataRes = await getGstr1ExportData({ startDate, endDate, label });
-    if (!gstr1DataRes.success) {
-      return actionErrorResponse(gstr1DataRes.error);
-    }
-
-    const hsnData = gstr1DataRes.data;
+    const hsnData = await buildGstr1ExportData(business, { startDate, endDate, label });
     return xlsxStreamResponse((stream) => writeHsnWorkbook(hsnData, stream), `HSN-Summary-${sanitizedLabel}.xlsx`);
   }
 
   // Default / Legacy fallback: Sales Register
-  const exportDataRes = await getExportData({ startDate, endDate, label });
-  if (!exportDataRes.success) {
-    return actionErrorResponse(exportDataRes.error);
-  }
-
-  const exportData = exportDataRes.data;
+  const exportData = await buildSalesRegisterExportData(business, { startDate, endDate, label });
   return xlsxStreamResponse((stream) => writeSalesRegisterWorkbook(exportData, stream), `Sales-Register-${sanitizedLabel}.xlsx`);
 }
 
@@ -146,8 +136,10 @@ export async function GET(request: NextRequest): Promise<Response> {
       response.headers.set('x-request-id', requestId);
       return response;
     } catch (error) {
-      logError('reports-export', error);
-      const res = jsonError(500, 'Could not prepare the download. Please try again.', 'INTERNAL_ERROR');
+      if (!(error instanceof ActionError)) logError('reports-export', error);
+      const res = error instanceof ActionError
+        ? actionErrorResponse(error)
+        : jsonError(500, 'Could not prepare the download. Please try again.', 'INTERNAL_ERROR');
       res.headers.set('x-request-id', requestId);
       return res;
     }

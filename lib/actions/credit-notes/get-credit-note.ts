@@ -34,40 +34,42 @@ export const getCreditNote = createAuthenticatedAction(
 
     const creditNote = cnRows[0];
 
-    // 2. Fetch original invoice
-    const invRows = await db
-      .select()
-      .from(invoices)
-      .where(and(eq(invoices.id, creditNote.original_invoice_id), eq(invoices.business_id, businessId)));
+    // 2. Fetch original invoice, cumulative credited sum, voided operator, business & line items in parallel
+    const [invRows, cnSumRes, userRes, bizRows, lineItems] = await Promise.all([
+      db
+        .select()
+        .from(invoices)
+        .where(and(eq(invoices.id, creditNote.original_invoice_id), eq(invoices.business_id, businessId))),
+      db
+        .select({ total: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)::bigint` })
+        .from(creditNotes)
+        .where(
+          and(
+            eq(creditNotes.original_invoice_id, creditNote.original_invoice_id),
+            eq(creditNotes.lifecycle_status, 'finalized'),
+            eq(creditNotes.status, 'active')
+          )
+        ),
+      creditNote.voided_by
+        ? db.select({ name: users.display_name }).from(users).where(eq(users.id, creditNote.voided_by))
+        : Promise.resolve([]),
+      db.select().from(businesses).where(eq(businesses.id, businessId)),
+      db
+        .select()
+        .from(creditNoteLineItems)
+        .where(eq(creditNoteLineItems.credit_note_id, creditNote.id))
+        .orderBy(creditNoteLineItems.sort_order),
+    ]);
 
     if (invRows.length === 0) {
       throw new ActionError('Original invoice not found.', { code: 'NOT_FOUND' });
     }
-
     const originalInvoice = invRows[0];
-
-    // 2b. Fetch cumulative total credited across all active finalized credit notes for this invoice
-    const cnSumRes = await db
-      .select({ total: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)::bigint` })
-      .from(creditNotes)
-      .where(
-        and(
-          eq(creditNotes.original_invoice_id, originalInvoice.id),
-          eq(creditNotes.lifecycle_status, 'finalized'),
-          eq(creditNotes.status, 'active')
-        )
-      );
     const totalCreditedPaiseForInvoice = Number(cnSumRes[0]?.total || 0);
+    const voidedByName: string | null = creditNote.voided_by
+      ? (userRes[0]?.name || 'Authorized Operator')
+      : null;
 
-    // 2c. If voided, fetch operator name
-    let voidedByName: string | null = null;
-    if (creditNote.voided_by) {
-      const userRes = await db.select({ name: users.display_name }).from(users).where(eq(users.id, creditNote.voided_by));
-      voidedByName = userRes[0]?.name || 'Authorized Operator';
-    }
-
-    // 3. Fetch business
-    const bizRows = await db.select().from(businesses).where(eq(businesses.id, businessId));
     if (bizRows.length === 0) throw new ActionError('Business not found.', { code: 'NOT_FOUND' });
     const business = bizRows[0];
     let sellerDetails: SellerDetails;
@@ -90,13 +92,6 @@ export const getCreditNote = createAuthenticatedAction(
       signature_data_uri: signatureDataUri,
     };
 
-    // 4. Fetch line items
-    const lineItems = await db
-      .select()
-      .from(creditNoteLineItems)
-      .where(eq(creditNoteLineItems.credit_note_id, creditNote.id))
-      .orderBy(creditNoteLineItems.sort_order);
-
     return {
       ...creditNote,
       business: businessData,
@@ -115,5 +110,6 @@ export const getCreditNote = createAuthenticatedAction(
       lineItems
     };
   },
-  'get-credit-note'
+  'get-credit-note',
+  { rateLimit: false }
 );

@@ -1,6 +1,6 @@
-import { and, count, eq, gt } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { DbTransaction } from '@/lib/db/client';
-import { businessInvitations, businesses, users } from '@/lib/db/schema';
+import { businesses } from '@/lib/db/schema';
 import { ActionError } from '@/lib/actions/_shared/errors';
 import { getPlanEntitlements } from '@/lib/subscriptions/entitlements';
 import type { SeatUsage } from '@/lib/team/seats';
@@ -41,20 +41,19 @@ export async function readSeatUsage(
   business: LockedTeamBusiness,
   now: Date,
 ): Promise<SeatUsage> {
-  const [memberRow] = await tx.select({ n: count() }).from(users).where(eq(users.business_id, business.id));
-  const [inviteRow] = await tx
-    .select({ n: count() })
-    .from(businessInvitations)
-    .where(
-      and(
-        eq(businessInvitations.business_id, business.id),
-        eq(businessInvitations.status, 'pending'),
-        gt(businessInvitations.expires_at, now),
-      ),
-    );
+  const businessId = business.id;
+  const result = await tx.execute<{ members: string | number; open_invites: string | number }>(sql`
+    SELECT
+      (SELECT count(*)::int FROM users WHERE business_id = ${businessId}::uuid) AS members,
+      (SELECT count(*)::int FROM business_invitations
+       WHERE business_id = ${businessId}::uuid
+         AND status = 'pending'
+         AND expires_at > ${now}) AS open_invites
+  `);
+  const row = result.rows[0];
   return {
-    members: memberRow?.n ?? 0,
-    openInvites: inviteRow?.n ?? 0,
+    members: Number(row?.members ?? 0),
+    openInvites: Number(row?.open_invites ?? 0),
     limit: getPlanEntitlements(business).teamUserLimit,
   };
 }

@@ -112,5 +112,6 @@ export const getSalesByFinancialYear = createAuthenticatedAction(
       };
     });
   },
-  'get-sales-by-financial-year'
+  'get-sales-by-financial-year',
+  { rateLimit: false }
 );

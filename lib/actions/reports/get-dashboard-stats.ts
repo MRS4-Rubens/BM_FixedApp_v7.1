@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
@@ -49,87 +49,56 @@ export const getDashboardStats = createAuthenticatedAction(
     const todayIso = getTodayIstIsoDate();
     const currentMonth = getCurrentMonthPeriod();
     const currentFy = getCurrentFinancialYearPeriod();
+    const monthCreditNotes = and(
+      gte(creditNotes.issue_date, currentMonth.startDate),
+      lte(creditNotes.issue_date, currentMonth.endDate),
+    );
+    const fyCreditNotes = and(
+      gte(creditNotes.issue_date, currentFy.startDate),
+      lte(creditNotes.issue_date, currentFy.endDate),
+    );
 
     const [
-      [monthInvRevRow],
-      [monthCnRevRow],
-      [fyInvRevRow],
-      [fyCnRevRow],
-      [countsRow],
+      [invoiceStatsRow],
+      [creditNoteStatsRow],
       outstandingOverdueResult,
     ] = await Promise.all([
-      // 1a. Revenue this month (finalized invoices)
+      // 1. Combined invoices scan: month revenue, FY revenue, finalized count & draft count
       db
         .select({
-          total: sql<number>`coalesce(sum(${invoices.grand_total_paise}), 0)::bigint`,
-        })
-        .from(invoices)
-        .where(
-          and(
-            eq(invoices.business_id, businessId),
+          month_rev: sql<number>`coalesce(sum(${invoices.grand_total_paise}) filter (where ${and(
             eq(invoices.lifecycle_status, 'finalized'),
             gte(invoices.invoice_date, currentMonth.startDate),
-            lte(invoices.invoice_date, currentMonth.endDate)
-          )
-        ),
-
-      // 1b. Credit notes this month (finalized & active)
-      db
-        .select({
-          total: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)::bigint`,
-        })
-        .from(creditNotes)
-        .where(
-          and(
-            eq(creditNotes.business_id, businessId),
-            eq(creditNotes.lifecycle_status, 'finalized'),
-            eq(creditNotes.status, 'active'),
-            gte(creditNotes.issue_date, currentMonth.startDate),
-            lte(creditNotes.issue_date, currentMonth.endDate)
-          )
-        ),
-
-      // 2a. Revenue this FY (finalized invoices)
-      db
-        .select({
-          total: sql<number>`coalesce(sum(${invoices.grand_total_paise}), 0)::bigint`,
-        })
-        .from(invoices)
-        .where(
-          and(
-            eq(invoices.business_id, businessId),
+            lte(invoices.invoice_date, currentMonth.endDate),
+          )}), 0)::bigint`,
+          fy_rev: sql<number>`coalesce(sum(${invoices.grand_total_paise}) filter (where ${and(
             eq(invoices.lifecycle_status, 'finalized'),
             gte(invoices.invoice_date, currentFy.startDate),
-            lte(invoices.invoice_date, currentFy.endDate)
-          )
-        ),
-
-      // 2b. Credit notes this FY (finalized & active)
-      db
-        .select({
-          total: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)::bigint`,
-        })
-        .from(creditNotes)
-        .where(
-          and(
-            eq(creditNotes.business_id, businessId),
-            eq(creditNotes.lifecycle_status, 'finalized'),
-            eq(creditNotes.status, 'active'),
-            gte(creditNotes.issue_date, currentFy.startDate),
-            lte(creditNotes.issue_date, currentFy.endDate)
-          )
-        ),
-
-      // 3. Total finalized & draft invoice counts
-      db
-        .select({
-          finalized_count: sql<number>`count(*) filter (where ${invoices.lifecycle_status} = 'finalized')::int`,
-          draft_count: sql<number>`count(*) filter (where ${invoices.lifecycle_status} = 'draft')::int`,
+            lte(invoices.invoice_date, currentFy.endDate),
+          )}), 0)::bigint`,
+          finalized_count: sql<number>`count(*) filter (where ${eq(invoices.lifecycle_status, 'finalized')})::int`,
+          draft_count: sql<number>`count(*) filter (where ${eq(invoices.lifecycle_status, 'draft')})::int`,
         })
         .from(invoices)
         .where(eq(invoices.business_id, businessId)),
 
-      // 4. One aggregate query using pre-grouped LEFT JOINs (PERF-002)
+      // 2. Combined credit_notes scan: month & FY active finalized credit note totals
+      db
+        .select({
+          month_cn_rev: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}) filter (where ${monthCreditNotes}), 0)::bigint`,
+          fy_cn_rev: sql<number>`coalesce(sum(${creditNotes.grand_total_paise}) filter (where ${fyCreditNotes}), 0)::bigint`,
+        })
+        .from(creditNotes)
+        .where(
+          and(
+            eq(creditNotes.business_id, businessId),
+            eq(creditNotes.lifecycle_status, 'finalized'),
+            eq(creditNotes.status, 'active'),
+            or(monthCreditNotes, fyCreditNotes),
+          )
+        ),
+
+      // 3. One aggregate query using pre-grouped LEFT JOINs (PERF-002)
       db.execute<{
         outstanding: string | number;
         overdue_count: number;
@@ -175,15 +144,15 @@ export const getDashboardStats = createAuthenticatedAction(
 
     return {
       revenueThisMonthPaise:
-        Number(monthInvRevRow?.total ?? 0) - Number(monthCnRevRow?.total ?? 0),
+        Number(invoiceStatsRow?.month_rev ?? 0) - Number(creditNoteStatsRow?.month_cn_rev ?? 0),
       revenueThisMonthLabel: currentMonth.label,
       revenueThisFyPaise:
-        Number(fyInvRevRow?.total ?? 0) - Number(fyCnRevRow?.total ?? 0),
+        Number(invoiceStatsRow?.fy_rev ?? 0) - Number(creditNoteStatsRow?.fy_cn_rev ?? 0),
       revenueThisFyLabel: currentFy.label,
-      totalInvoicesCount: Number(countsRow?.finalized_count ?? 0),
-      totalFinalizedCount: Number(countsRow?.finalized_count ?? 0),
-      draftInvoicesCount: Number(countsRow?.draft_count ?? 0),
-      draftCount: Number(countsRow?.draft_count ?? 0),
+      totalInvoicesCount: Number(invoiceStatsRow?.finalized_count ?? 0),
+      totalFinalizedCount: Number(invoiceStatsRow?.finalized_count ?? 0),
+      draftInvoicesCount: Number(invoiceStatsRow?.draft_count ?? 0),
+      draftCount: Number(invoiceStatsRow?.draft_count ?? 0),
       outstandingAmountPaise,
       outstandingTotalPaise: outstandingAmountPaise,
       overdueCount,
@@ -191,5 +160,6 @@ export const getDashboardStats = createAuthenticatedAction(
       overdueTotalPaise: overdueAmountPaise,
     };
   },
-  'get-dashboard-stats'
+  'get-dashboard-stats',
+  { rateLimit: false }
 );

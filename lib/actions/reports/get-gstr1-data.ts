@@ -1,5 +1,3 @@
-'use server';
-
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
 import { db } from '@/lib/db/client';
@@ -10,7 +8,7 @@ import {
   creditNotes,
   creditNoteLineItems,
 } from '@/lib/db/schema';
-import { eq, and, between, inArray, asc } from 'drizzle-orm';
+import { eq, and, between, asc, ne, sql } from 'drizzle-orm';
 import { exportRangeSchema } from '@/lib/validations/export';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';
 import { isB2clLargeInvoice } from '@/lib/gst/thresholds';
@@ -176,81 +174,197 @@ function formatPlaceOfSupply(stateCode: string | null): string {
   return state ? `${state.code}-${state.name}` : stateCode;
 }
 
-export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, async (input, context) => {
-  const businessId = context.appUser.business_id;
-  if (!businessId) {
-    throw new ActionError('Your account is not linked to a business profile.', {
-      code: 'NO_BUSINESS_LINKED',
-    });
-  }
+interface Gstr1BusinessMeta {
+  readonly id: string;
+  readonly legal_name: string;
+  readonly trade_name: string | null;
+  readonly gstin: string | null;
+  readonly state_code: string;
+  readonly invoice_number_format: string | null;
+}
 
-  // 1. Fetch business details
-  const [business] = await db
-    .select({
-      legal_name: businesses.legal_name,
-      trade_name: businesses.trade_name,
-      gstin: businesses.gstin,
-      state_code: businesses.state_code,
-      invoice_number_format: businesses.invoice_number_format,
-    })
-    .from(businesses)
-    .where(eq(businesses.id, businessId));
+type Gstr1ExportRangeInput = {
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly label: string;
+};
 
-  if (!business) {
-    throw new ActionError('Business profile not found.', {
-      code: 'NOT_FOUND',
-    });
-  }
+export async function buildGstr1ExportData(
+  business: Gstr1BusinessMeta,
+  input: Gstr1ExportRangeInput,
+): Promise<Gstr1ExportData> {
+  const businessId = business.id;
 
-  // 2. Fetch all finalized invoices in the date window
-  const rawInvoices = await db
-    .select({
-      id: invoices.id,
-      invoice_number: invoices.invoice_number,
-      invoice_date: invoices.invoice_date,
-      customer_name: invoices.billing_name_snapshot,
-      customer_gstin: invoices.billing_gstin_snapshot,
-      place_of_supply_state_code: invoices.place_of_supply_state_code,
-      subtotal_paise: invoices.subtotal_paise,
-      total_cgst_paise: invoices.total_cgst_paise,
-      total_sgst_paise: invoices.total_sgst_paise,
-      total_igst_paise: invoices.total_igst_paise,
-      total_tax_paise: invoices.total_tax_paise,
-      grand_total_paise: invoices.grand_total_paise,
-    })
-    .from(invoices)
-    .where(
-      and(
-        eq(invoices.business_id, businessId),
-        eq(invoices.lifecycle_status, 'finalized'),
-        between(invoices.invoice_date, input.startDate, input.endDate)
+  // 1. Fetch invoices, credit notes, and SQL-aggregated rate & HSN buckets in parallel (no raw line-item arrays)
+  const isRegisteredInvoiceSql = sql<boolean>`length(trim(coalesce(${invoices.billing_gstin_snapshot}, ''))) = 15`;
+
+  const [
+    rawInvoices,
+    groupedInvoiceRateRows,
+    groupedInvoiceHsnRows,
+    rawCreditNotes,
+    groupedCnRateRows,
+    groupedCnHsnRows,
+  ] = await Promise.all([
+    db
+      .select({
+        id: invoices.id,
+        invoice_number: invoices.invoice_number,
+        invoice_date: invoices.invoice_date,
+        customer_name: invoices.billing_name_snapshot,
+        customer_gstin: invoices.billing_gstin_snapshot,
+        place_of_supply_state_code: invoices.place_of_supply_state_code,
+        subtotal_paise: invoices.subtotal_paise,
+        total_cgst_paise: invoices.total_cgst_paise,
+        total_sgst_paise: invoices.total_sgst_paise,
+        total_igst_paise: invoices.total_igst_paise,
+        total_tax_paise: invoices.total_tax_paise,
+        grand_total_paise: invoices.grand_total_paise,
+      })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+        ),
       )
-    )
-    .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number));
+      .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number)),
 
-  const invoiceIds = rawInvoices.map((inv) => inv.id);
+    db
+      .select({
+        invoice_id: invoiceLineItems.invoice_id,
+        tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
+        taxable_value_paise: sql<number>`coalesce(sum(${invoiceLineItems.taxable_value_paise}), 0)::bigint`,
+        cgst_paise: sql<number>`coalesce(sum(${invoiceLineItems.cgst_paise}), 0)::bigint`,
+        sgst_paise: sql<number>`coalesce(sum(${invoiceLineItems.sgst_paise}), 0)::bigint`,
+        igst_paise: sql<number>`coalesce(sum(${invoiceLineItems.igst_paise}), 0)::bigint`,
+      })
+      .from(invoiceLineItems)
+      .innerJoin(invoices, eq(invoiceLineItems.invoice_id, invoices.id))
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+        ),
+      )
+      .groupBy(invoiceLineItems.invoice_id, invoiceLineItems.tax_rate_percentage),
 
-  // 3. Fetch invoice line items
-  const rawLineItems = invoiceIds.length > 0
-    ? await db
-        .select({
-          invoice_id: invoiceLineItems.invoice_id,
-          hsn_sac_code: invoiceLineItems.hsn_sac_code,
-          description: invoiceLineItems.description,
-          unit_of_measurement: invoiceLineItems.unit_of_measurement,
-          quantity: invoiceLineItems.quantity,
-          taxable_value_paise: invoiceLineItems.taxable_value_paise,
-          tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
-          cgst_paise: invoiceLineItems.cgst_paise,
-          sgst_paise: invoiceLineItems.sgst_paise,
-          igst_paise: invoiceLineItems.igst_paise,
-          line_total_paise: invoiceLineItems.line_total_paise,
-        })
-        .from(invoiceLineItems)
-        .where(inArray(invoiceLineItems.invoice_id, invoiceIds))
-    : [];
+    db
+      .select({
+        is_b2b: isRegisteredInvoiceSql,
+        hsn_sac_code: invoiceLineItems.hsn_sac_code,
+        description: sql<string>`min(${invoiceLineItems.description})`,
+        unit_of_measurement: invoiceLineItems.unit_of_measurement,
+        tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
+        quantity: sql<string>`coalesce(sum(${invoiceLineItems.quantity}), 0)::text`,
+        taxable_value_paise: sql<number>`coalesce(sum(${invoiceLineItems.taxable_value_paise}), 0)::bigint`,
+        cgst_paise: sql<number>`coalesce(sum(${invoiceLineItems.cgst_paise}), 0)::bigint`,
+        sgst_paise: sql<number>`coalesce(sum(${invoiceLineItems.sgst_paise}), 0)::bigint`,
+        igst_paise: sql<number>`coalesce(sum(${invoiceLineItems.igst_paise}), 0)::bigint`,
+      })
+      .from(invoiceLineItems)
+      .innerJoin(invoices, eq(invoiceLineItems.invoice_id, invoices.id))
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+        ),
+      )
+      .groupBy(
+        isRegisteredInvoiceSql,
+        invoiceLineItems.hsn_sac_code,
+        invoiceLineItems.unit_of_measurement,
+        invoiceLineItems.tax_rate_percentage,
+      ),
 
-  // Group line items by invoice_id and tax_rate_percentage
+    db
+      .select({
+        id: creditNotes.id,
+        credit_note_number: creditNotes.credit_note_number,
+        issue_date: creditNotes.issue_date,
+        subtotal_paise: creditNotes.subtotal_paise,
+        total_cgst_paise: creditNotes.total_cgst_paise,
+        total_sgst_paise: creditNotes.total_sgst_paise,
+        total_igst_paise: creditNotes.total_igst_paise,
+        total_tax_paise: creditNotes.total_tax_paise,
+        grand_total_paise: creditNotes.grand_total_paise,
+        original_invoice_id: creditNotes.original_invoice_id,
+        recipient_gstin: invoices.billing_gstin_snapshot,
+        receiver_name: invoices.billing_name_snapshot,
+        place_of_supply_state_code: invoices.place_of_supply_state_code,
+        original_invoice_number: invoices.invoice_number,
+        original_invoice_date: invoices.invoice_date,
+        original_invoice_grand_total_paise: invoices.grand_total_paise,
+        status: creditNotes.status,
+      })
+      .from(creditNotes)
+      .innerJoin(invoices, eq(creditNotes.original_invoice_id, invoices.id))
+      .where(
+        and(
+          eq(creditNotes.business_id, businessId),
+          eq(creditNotes.lifecycle_status, 'finalized'),
+          between(creditNotes.issue_date, input.startDate, input.endDate),
+        ),
+      )
+      .orderBy(asc(creditNotes.issue_date), asc(creditNotes.credit_note_number)),
+
+    db
+      .select({
+        credit_note_id: creditNoteLineItems.credit_note_id,
+        tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
+        taxable_value_paise: sql<number>`coalesce(sum(${creditNoteLineItems.taxable_value_paise}), 0)::bigint`,
+        cgst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.cgst_paise}), 0)::bigint`,
+        sgst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.sgst_paise}), 0)::bigint`,
+        igst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.igst_paise}), 0)::bigint`,
+      })
+      .from(creditNoteLineItems)
+      .innerJoin(creditNotes, eq(creditNoteLineItems.credit_note_id, creditNotes.id))
+      .where(
+        and(
+          eq(creditNotes.business_id, businessId),
+          eq(creditNotes.lifecycle_status, 'finalized'),
+          ne(creditNotes.status, 'voided'),
+          between(creditNotes.issue_date, input.startDate, input.endDate),
+        ),
+      )
+      .groupBy(creditNoteLineItems.credit_note_id, creditNoteLineItems.tax_rate_percentage),
+
+    db
+      .select({
+        is_b2b: isRegisteredInvoiceSql,
+        hsn_sac_code: creditNoteLineItems.hsn_sac_code,
+        description: sql<string>`min(${creditNoteLineItems.description})`,
+        unit_of_measurement: creditNoteLineItems.unit_of_measurement,
+        tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
+        quantity: sql<string>`coalesce(sum(${creditNoteLineItems.quantity}), 0)::text`,
+        taxable_value_paise: sql<number>`coalesce(sum(${creditNoteLineItems.taxable_value_paise}), 0)::bigint`,
+        cgst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.cgst_paise}), 0)::bigint`,
+        sgst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.sgst_paise}), 0)::bigint`,
+        igst_paise: sql<number>`coalesce(sum(${creditNoteLineItems.igst_paise}), 0)::bigint`,
+      })
+      .from(creditNoteLineItems)
+      .innerJoin(creditNotes, eq(creditNoteLineItems.credit_note_id, creditNotes.id))
+      .innerJoin(invoices, eq(creditNotes.original_invoice_id, invoices.id))
+      .where(
+        and(
+          eq(creditNotes.business_id, businessId),
+          eq(creditNotes.lifecycle_status, 'finalized'),
+          ne(creditNotes.status, 'voided'),
+          between(creditNotes.issue_date, input.startDate, input.endDate),
+        ),
+      )
+      .groupBy(
+        isRegisteredInvoiceSql,
+        creditNoteLineItems.hsn_sac_code,
+        creditNoteLineItems.unit_of_measurement,
+        creditNoteLineItems.tax_rate_percentage,
+      ),
+  ]);
+
+  // Group SQL-aggregated rate rows by invoice_id and ratePercentage
   interface RateGroup {
     ratePercentage: number;
     taxableValuePaise: number;
@@ -260,26 +374,28 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
   }
   const invoiceRateGroupsMap = new Map<string, Map<number, RateGroup>>();
 
-  for (const item of rawLineItems) {
+  for (const item of groupedInvoiceRateRows) {
     const rateNum = Number(item.tax_rate_percentage);
-    if (!invoiceRateGroupsMap.has(item.invoice_id)) {
-      invoiceRateGroupsMap.set(item.invoice_id, new Map());
+    let rateMap = invoiceRateGroupsMap.get(item.invoice_id);
+    if (!rateMap) {
+      rateMap = new Map();
+      invoiceRateGroupsMap.set(item.invoice_id, rateMap);
     }
-    const rateMap = invoiceRateGroupsMap.get(item.invoice_id)!;
-    if (!rateMap.has(rateNum)) {
+    const existing = rateMap.get(rateNum);
+    if (existing) {
+      existing.taxableValuePaise += Number(item.taxable_value_paise);
+      existing.cgstPaise += Number(item.cgst_paise);
+      existing.sgstPaise += Number(item.sgst_paise);
+      existing.igstPaise += Number(item.igst_paise);
+    } else {
       rateMap.set(rateNum, {
         ratePercentage: rateNum,
-        taxableValuePaise: 0,
-        cgstPaise: 0,
-        sgstPaise: 0,
-        igstPaise: 0
+        taxableValuePaise: Number(item.taxable_value_paise),
+        cgstPaise: Number(item.cgst_paise),
+        sgstPaise: Number(item.sgst_paise),
+        igstPaise: Number(item.igst_paise),
       });
     }
-    const group = rateMap.get(rateNum)!;
-    group.taxableValuePaise += item.taxable_value_paise;
-    group.cgstPaise += item.cgst_paise;
-    group.sgstPaise += item.sgst_paise;
-    group.igstPaise += item.igst_paise;
   }
 
   // 4. Classify invoices into B2B, B2CL, B2CS
@@ -310,12 +426,12 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
     const rateGroups = invoiceRateGroupsMap.has(inv.id)
       ? Array.from(invoiceRateGroupsMap.get(inv.id)!.values())
       : [{
-          ratePercentage: 0,
-          taxableValuePaise: inv.subtotal_paise,
-          cgstPaise: inv.total_cgst_paise,
-          sgstPaise: inv.total_sgst_paise,
-          igstPaise: inv.total_igst_paise
-        }];
+        ratePercentage: 0,
+        taxableValuePaise: inv.subtotal_paise,
+        cgstPaise: inv.total_cgst_paise,
+        sgstPaise: inv.total_sgst_paise,
+        igstPaise: inv.total_igst_paise
+      }];
 
     if (isRegistered) {
       // ----------------------------------------------------
@@ -386,79 +502,55 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
     }
   }
 
-  // 5. HSN Summary (Table 12) from Invoice Line Items (MONEY-03: exact quantities, see lib/reports/hsn-summary.ts)
-  // MONEY-05: one accumulator per Table 12 tab; an invoice line goes to the tab of its invoice's recipient.
+  // 5. HSN Summary (Table 12) from SQL-aggregated Invoice Line Items (MONEY-03 & MONEY-05)
   const hsnB2bSummary = new HsnSummaryAccumulator();
   const hsnB2cSummary = new HsnSummaryAccumulator();
-  const registeredInvoiceIds = new Set(
-    rawInvoices
-      .filter((inv) => Boolean(inv.customer_gstin && inv.customer_gstin.trim().length === 15))
-      .map((inv) => inv.id),
-  );
-  for (const item of rawLineItems) {
-    (registeredInvoiceIds.has(item.invoice_id) ? hsnB2bSummary : hsnB2cSummary).addInvoiceLine(item);
+  for (const row of groupedInvoiceHsnRows) {
+    (row.is_b2b ? hsnB2bSummary : hsnB2cSummary).addInvoiceLine({
+      hsn_sac_code: row.hsn_sac_code,
+      description: row.description,
+      unit_of_measurement: row.unit_of_measurement,
+      quantity: row.quantity,
+      tax_rate_percentage: row.tax_rate_percentage,
+      taxable_value_paise: Number(row.taxable_value_paise),
+      cgst_paise: Number(row.cgst_paise),
+      sgst_paise: Number(row.sgst_paise),
+      igst_paise: Number(row.igst_paise),
+    });
   }
 
-  // 6. Fetch Credit Notes & Credit Note Line Items; Build CDNR (Table 9B) and Net B2CS (Table 7) & HSN (Table 12)
-  const rawCreditNotes = await db
-    .select({
-      id: creditNotes.id,
-      credit_note_number: creditNotes.credit_note_number,
-      issue_date: creditNotes.issue_date,
-      subtotal_paise: creditNotes.subtotal_paise,
-      total_cgst_paise: creditNotes.total_cgst_paise,
-      total_sgst_paise: creditNotes.total_sgst_paise,
-      total_igst_paise: creditNotes.total_igst_paise,
-      total_tax_paise: creditNotes.total_tax_paise,
-      grand_total_paise: creditNotes.grand_total_paise,
-      original_invoice_id: creditNotes.original_invoice_id,
-      recipient_gstin: invoices.billing_gstin_snapshot,
-      receiver_name: invoices.billing_name_snapshot,
-      place_of_supply_state_code: invoices.place_of_supply_state_code,
-      original_invoice_number: invoices.invoice_number,
-      original_invoice_date: invoices.invoice_date,
-      original_invoice_grand_total_paise: invoices.grand_total_paise,
-      status: creditNotes.status,
-    })
-    .from(creditNotes)
-    .innerJoin(invoices, eq(creditNotes.original_invoice_id, invoices.id))
-    .where(
-      and(
-        eq(creditNotes.business_id, businessId),
-        eq(creditNotes.lifecycle_status, 'finalized'),
-        between(creditNotes.issue_date, input.startDate, input.endDate)
-      )
-    )
-    .orderBy(asc(creditNotes.issue_date), asc(creditNotes.credit_note_number));
-
-  const activeCnIds = rawCreditNotes
-    .filter((cn) => cn.status !== 'voided')
-    .map((cn) => cn.id);
-
-  const allCnLineItems = activeCnIds.length > 0
-    ? await db
-        .select({
-          credit_note_id: creditNoteLineItems.credit_note_id,
-          hsn_sac_code: creditNoteLineItems.hsn_sac_code,
-          description: creditNoteLineItems.description,
-          unit_of_measurement: creditNoteLineItems.unit_of_measurement,
-          quantity: creditNoteLineItems.quantity,
-          taxable_value_paise: creditNoteLineItems.taxable_value_paise,
-          tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
-          cgst_paise: creditNoteLineItems.cgst_paise,
-          sgst_paise: creditNoteLineItems.sgst_paise,
-          igst_paise: creditNoteLineItems.igst_paise,
-          line_total_paise: creditNoteLineItems.line_total_paise,
-        })
-        .from(creditNoteLineItems)
-        .where(inArray(creditNoteLineItems.credit_note_id, activeCnIds))
-    : [];
-
-  const cnItemsByNoteId = new Map<string, typeof allCnLineItems>();
-  for (const item of allCnLineItems) {
+  // 6. Build CDNR (Table 9B), Net B2CS (Table 7), & HSN (Table 12) from SQL-aggregated Credit Note buckets
+  const cnItemsByNoteId = new Map<string, Array<{
+    tax_rate_percentage: string;
+    taxable_value_paise: number;
+    cgst_paise: number;
+    sgst_paise: number;
+    igst_paise: number;
+  }>>();
+  for (const item of groupedCnRateRows) {
     const list = cnItemsByNoteId.get(item.credit_note_id) ?? [];
-    list.push(item);
+    list.push({
+      tax_rate_percentage: item.tax_rate_percentage,
+      taxable_value_paise: Number(item.taxable_value_paise),
+      cgst_paise: Number(item.cgst_paise),
+      sgst_paise: Number(item.sgst_paise),
+      igst_paise: Number(item.igst_paise),
+    });
     cnItemsByNoteId.set(item.credit_note_id, list);
+  }
+
+  for (const row of groupedCnHsnRows) {
+    (row.is_b2b ? hsnB2bSummary : hsnB2cSummary).subtractCreditNoteLine({
+      hsn_sac_code: row.hsn_sac_code,
+      description: row.description,
+      unit_of_measurement: row.unit_of_measurement,
+      quantity: row.quantity,
+      tax_rate_percentage: row.tax_rate_percentage,
+      taxable_value_paise: Number(row.taxable_value_paise),
+      cgst_paise: Number(row.cgst_paise),
+      sgst_paise: Number(row.sgst_paise),
+      igst_paise: Number(row.igst_paise),
+    });
   }
 
   const cdnrRows: Gstr1CdnrRow[] = [];
@@ -509,9 +601,6 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
       existing.sgstPaise += item.sgst_paise;
       existing.igstPaise += item.igst_paise;
       rateGroups.set(rate, existing);
-
-      // Net into the HSN summary (Table 12). MONEY-03: also when this HSN had no invoice sales in the period.
-      (isB2B ? hsnB2bSummary : hsnB2cSummary).subtractCreditNoteLine(item);
     }
 
     // Fallback if a credit note had no line items stored
@@ -667,7 +756,7 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
     business: {
       legal_name: business.legal_name,
       trade_name: business.trade_name,
-      gstin: business.gstin,
+      gstin: business.gstin ?? '',
       state_code: business.state_code
     },
     label: input.label,
@@ -705,4 +794,38 @@ export const getGstr1ExportData = createAuthenticatedAction(exportRangeSchema, a
       totalInvoiceValuePaise
     }
   };
+}
+
+const runGetGstr1ExportData = createAuthenticatedAction(exportRangeSchema, async (input, context) => {
+  const businessId = context.appUser.business_id;
+  if (!businessId) {
+    throw new ActionError('Your account is not linked to a business profile.', {
+      code: 'NO_BUSINESS_LINKED',
+    });
+  }
+
+  const [business] = await db
+    .select({
+      id: businesses.id,
+      legal_name: businesses.legal_name,
+      trade_name: businesses.trade_name,
+      gstin: businesses.gstin,
+      state_code: businesses.state_code,
+      invoice_number_format: businesses.invoice_number_format,
+    })
+    .from(businesses)
+    .where(eq(businesses.id, businessId));
+
+  if (!business) {
+    throw new ActionError('Business profile not found.', {
+      code: 'NOT_FOUND',
+    });
+  }
+
+  return buildGstr1ExportData(business, input);
 }, 'get-gstr1-data');
+
+export async function getGstr1ExportData(input: unknown) {
+  'use server';
+  return runGetGstr1ExportData(input);
+}

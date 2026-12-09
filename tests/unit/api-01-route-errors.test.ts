@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { ActionError } from '@/lib/actions/_shared/errors';
 
 /**
  * API-01: the download / polling routes answer every error with JSON { error, code } and the right status; the export
@@ -25,9 +26,9 @@ vi.mock('@/lib/subscriptions/entitlements', () => ({
   checkAccountNotSuspended: () => ({ allowed: true }),
   canExportStatutoryReport: () => ({ allowed: true }),
 }));
-vi.mock('@/lib/actions/reports/get-export-data', () => ({ getExportData: (...a: unknown[]) => mocks.getExportData(...a) }));
-vi.mock('@/lib/actions/reports/get-gstr1-data', () => ({ getGstr1ExportData: (...a: unknown[]) => mocks.getGstr1(...a) }));
-vi.mock('@/lib/actions/reports/get-itr-data', () => ({ getItrExportData: vi.fn() }));
+vi.mock('@/lib/actions/reports/get-export-data', () => ({ buildSalesRegisterExportData: mocks.getExportData }));
+vi.mock('@/lib/actions/reports/get-gstr1-data', () => ({ buildGstr1ExportData: mocks.getGstr1 }));
+vi.mock('@/lib/actions/reports/get-itr-data', () => ({ buildItrExportData: vi.fn() }));
 vi.mock('@/lib/db/client', () => ({
   db: {
     // users lookup: `.where()` is awaited directly; businesses / users with `.limit(1)` go through limit().
@@ -108,8 +109,8 @@ describe('API-01: reports export route errors', () => {
     ['NO_BUSINESS_LINKED', 400],
     ['RATE_LIMITED', 429],
     ['INTERNAL_ERROR', 500],
-  ])('an action failure %s becomes HTTP %i with the same code', async (code, status) => {
-    mocks.getExportData.mockResolvedValue({ success: false, error: { code, message: `msg ${code}` } });
+  ])('an expected export failure %s becomes HTTP %i with the same code', async (code, status) => {
+    mocks.getExportData.mockRejectedValue(new ActionError(`msg ${code}`, { code }));
     const res = await reportsExport(new NextRequest(EXPORT_URL));
     expect(res.status).toBe(status);
     expect(await body(res)).toEqual({ error: `msg ${code}`, code });

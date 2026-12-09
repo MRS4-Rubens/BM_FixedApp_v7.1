@@ -9,5 +9,5 @@ export const getAllBusinesses = createAuthenticatedAction(
   // Businesses with invoice/user counts (grouped joins; see lib/subscriptions/business-directory.ts, PERF-002).
   async () => listBusinessesWithCounts(),
   'get-all-businesses',
-  { requirePlatformAdmin: true }
+  { requirePlatformAdmin: true, rateLimit: false }
 );

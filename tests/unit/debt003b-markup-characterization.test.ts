@@ -3,6 +3,26 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 let currentPathname = '/dashboard';
+const { preloadDynamicComponents } = vi.hoisted(() => ({
+  preloadDynamicComponents: [] as Array<() => Promise<void>>,
+}));
+
+// Snapshot settled tab markup. The synchronous renderer cannot wait for dynamic imports.
+vi.mock('next/dynamic', () => ({
+  default: <Props extends object>(
+    loader: () => Promise<React.ComponentType<Props>>,
+    options?: { ssr?: boolean },
+  ) => {
+    if (options?.ssr === false) return () => null;
+
+    let LoadedComponent: React.ComponentType<Props> | undefined;
+    preloadDynamicComponents.push(async () => { LoadedComponent = await loader(); });
+    return function PreloadedComponent(props: Props) {
+      if (!LoadedComponent) throw new Error('Dynamic snapshot component was not preloaded');
+      return React.createElement(LoadedComponent, props);
+    };
+  },
+}));
 
 // Pin env-driven contact addresses (CI sets NEXT_PUBLIC_SUPPORT_EMAIL / FEEDBACK_RECIPIENT_EMAIL) so the snapshot is the
 // same on every machine. Values = the lib/config/contact.ts fallbacks the snapshot was recorded with.
@@ -98,9 +118,10 @@ function normalizeMarkup(html: string): string {
 }
 
 describe('DEBT-003B Markup Characterization Snapshot', () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-06-15T06:30:00Z'));
+    await Promise.all(preloadDynamicComponents.map((preload) => preload()));
   });
 
   afterAll(() => {

@@ -20,13 +20,14 @@ export const getInvoice = createAuthenticatedAction(z.object({ id: z.string().uu
   if (invoice.business_id !== businessId) throw new ActionError('Invoice not found.', { code: 'NOT_FOUND' });
 
   // Tenant isolation (API-001): never return a customer row that belongs to another business.
-  const customer = invoice.customer_id ? await findOwnedCustomer(db, businessId, invoice.customer_id) : null;
-
-  const lineItems = await db.select().from(invoiceLineItems).where(eq(invoiceLineItems.invoice_id, id)).orderBy(invoiceLineItems.sort_order);
+  const [customer, lineItems] = await Promise.all([
+    invoice.customer_id ? findOwnedCustomer(db, businessId, invoice.customer_id) : Promise.resolve(null),
+    db.select().from(invoiceLineItems).where(eq(invoiceLineItems.invoice_id, id)).orderBy(invoiceLineItems.sort_order),
+  ]);
 
   return {
     ...invoice,
     customer,
     lineItems
   };
-}, 'get-invoice');
+}, 'get-invoice', { rateLimit: false });

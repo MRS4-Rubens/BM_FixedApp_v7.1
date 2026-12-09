@@ -23,6 +23,9 @@ export function useCustomerSearch({
   useEffect(() => {
     const query = billingNameVal.trim();
     const reqId = ++customerReqIdRef.current;
+    if (selectedCustomer && selectedCustomer.name.trim() === query) {
+      return;
+    }
     const timer = setTimeout(async () => {
       if (!query) {
         setCustomerOptions([]);
@@ -34,7 +37,7 @@ export function useCustomerSearch({
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [billingNameVal]);
+  }, [billingNameVal, selectedCustomer]);
 
   const handleSelectCustomer = (cust: CustomerOption) => {
     setSelectedCustomer(cust);

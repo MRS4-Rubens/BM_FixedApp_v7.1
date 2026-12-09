@@ -8,7 +8,7 @@ vi.mock('@/components/app/notifications/notification-bell', () => ({
   NotificationBell: () => null,
 }));
 
-import { resolveTopbarSearchHref } from '@/components/app/app-topbar';
+import { resolveTopbarSearchHref, shouldShowTopbarSearch } from '@/components/app/app-topbar';
 import { parseCreditNoteListParams, parseInvoiceListParams } from '@/lib/invoices/list-params';
 
 describe('BUG-04: topbar search routes to the active module with ?q=', () => {
@@ -44,6 +44,15 @@ describe('BUG-04: topbar search routes to the active module with ?q=', () => {
     expect(resolveTopbarSearchHref('/invoices/123/credit-note/new', 'INV-01')).toBe('/invoices?q=INV-01');
     expect(resolveTopbarSearchHref('/dashboard', 'Acme')).toBe('/invoices?q=Acme');
     expect(resolveTopbarSearchHref('/reports', '')).toBe('/invoices');
+  });
+
+  it('omits topbar search on /admin and never routes /admin searches to /invoices', () => {
+    expect(shouldShowTopbarSearch('/admin')).toBe(false);
+    expect(shouldShowTopbarSearch('/admin/claims')).toBe(false);
+    expect(shouldShowTopbarSearch('/invoices')).toBe(true);
+    expect(shouldShowTopbarSearch('/dashboard')).toBe(true);
+    expect(resolveTopbarSearchHref('/admin', 'Acme')).toBe('/admin');
+    expect(resolveTopbarSearchHref('/admin/claims', 'UTR123')).toBe('/admin');
   });
 
   it('parseInvoiceListParams and parseCreditNoteListParams accept both q and search', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { UserCheck, UserCog, UserMinus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -8,6 +8,7 @@ import { INVITABLE_ROLES, isOneOf } from '@/lib/db/domain-values';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { removeTeamMember } from '@/lib/actions/team/remove-team-member';
 import { changeTeamMemberRole } from '@/lib/actions/team/change-team-member-role';
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import { roleLabel } from '@/components/app/current-user-role';
 import { cn } from '@/lib/utils';
 import type { TeamMember } from './types';
@@ -32,13 +33,14 @@ export function MembersList({
     member: TeamMember;
     newRole: 'staff' | 'accountant';
   } | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleConfirmRemove = async () => {
     if (!memberToRemove) return;
     setError(null);
-    startTransition(async () => {
+    setIsPending(true);
+    try {
       const result = await removeTeamMember({ user_id: memberToRemove.id });
       if (result.success) {
         setMemberToRemove(null);
@@ -46,13 +48,18 @@ export function MembersList({
       } else {
         setError(result.error.message);
       }
-    });
+    } catch {
+      setError(SERVER_UNREACHABLE_MESSAGE);
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const handleConfirmRoleChange = async () => {
     if (!pendingRoleChange) return;
     setError(null);
-    startTransition(async () => {
+    setIsPending(true);
+    try {
       const result = await changeTeamMemberRole({
         user_id: pendingRoleChange.member.id,
         role: pendingRoleChange.newRole,
@@ -64,7 +71,12 @@ export function MembersList({
         setError(result.error.message);
         setPendingRoleChange(null);
       }
-    });
+    } catch {
+      setError(SERVER_UNREACHABLE_MESSAGE);
+      setPendingRoleChange(null);
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const renderRoleBadge = (role: unknown) => {

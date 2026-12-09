@@ -62,5 +62,5 @@ export const getRecentInvoices = createAuthenticatedAction(getRecentInvoicesSche
       refund_due_paise: inv.refund_due_paise
     })
   }));
-}, 'get-recent-invoices');
+}, 'get-recent-invoices', { rateLimit: false });
 

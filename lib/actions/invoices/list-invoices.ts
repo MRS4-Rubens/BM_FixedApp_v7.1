@@ -210,4 +210,5 @@ export const listInvoices = createAuthenticatedAction(
     };
   },
   'list-invoices',
+  { rateLimit: false },
 );

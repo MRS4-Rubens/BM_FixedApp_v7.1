@@ -17,10 +17,16 @@ import { getDisplayInvoiceStatus, getDisplayStatusLabel } from '@/lib/invoices/s
 import { PaymentSection } from './payment-section'
 import { HistoryLoadNotice } from './history-load-notice'
 import { cn } from '@/lib/utils'
-import { InvoicePrintView, type InvoicePrintViewProps } from './invoice-print-view'
+import dynamic from 'next/dynamic'
+import { InvoicePrintViewClient } from './invoice-print-view-client'
+import type { InvoicePrintViewProps } from './invoice-print-view'
 import { generateWhatsAppInvoiceUrl } from '@/lib/subscriptions/whatsapp'
 import { canShareInvoiceOnWhatsApp } from '@/lib/subscriptions/entitlements'
-import { UpgradePromptModal } from '@/components/app/subscription/upgrade-prompt-modal'
+
+const UpgradePromptModal = dynamic(
+  () => import('@/components/app/subscription/upgrade-prompt-modal').then((m) => m.UpgradePromptModal),
+  { ssr: false },
+)
 import { useCanEdit } from '@/components/app/current-user-role'
 import type { InvoiceDisplayPrefs } from '@/lib/db/schema/_display_prefs'
 import { formatIstDate, formatIstDateAsIso } from '@/lib/invoices/ist-date'
@@ -493,7 +499,7 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
                 fontFamily: 'inherit' 
               }}
             >
-              <InvoicePrintView 
+              <InvoicePrintViewClient
                 invoice={invoice} 
                 businessStateCode={businessStateCode} 
                 printSize={printSize}
@@ -773,23 +779,25 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
 
       {/* Dynamic Print View rendered only for printing */}
       <div className="hidden print:block bg-white text-slate-900">
-        <InvoicePrintView 
-          invoice={invoice} 
-          businessStateCode={businessStateCode} 
+        <InvoicePrintViewClient
+          invoice={invoice}
+          businessStateCode={businessStateCode}
           printSize={printSize}
-                displayPrefs={displayPrefs}
-              />
+          displayPrefs={displayPrefs}
+        />
       </div>
 
-      <UpgradePromptModal
-        isOpen={showWhatsAppUpgradeModal}
-        onClose={() => setShowWhatsAppUpgradeModal(false)}
-        title="Unlock WhatsApp Invoicing"
-        featureName="WhatsApp Direct Share"
-        description="Upgrade to Essentials Pro (₹399/mo) to send formatted invoice summaries directly to your customer's WhatsApp."
-        recommendedPlan="essentials"
-        ctaText="Upgrade to Essentials Pro (₹399/mo)"
-      />
+      {showWhatsAppUpgradeModal && (
+        <UpgradePromptModal
+          isOpen={showWhatsAppUpgradeModal}
+          onClose={() => setShowWhatsAppUpgradeModal(false)}
+          title="Unlock WhatsApp Invoicing"
+          featureName="WhatsApp Direct Share"
+          description="Upgrade to Essentials Pro (₹399/mo) to send formatted invoice summaries directly to your customer's WhatsApp."
+          recommendedPlan="essentials"
+          ctaText="Upgrade to Essentials Pro (₹399/mo)"
+        />
+      )}
 
       <ConfirmDialog
         open={emailConfirmOpen}

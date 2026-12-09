@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { MapPin, Phone, Plus, Search, ShieldCheck, Upload, Users } from 'lucide-react';
@@ -14,7 +15,11 @@ import type { Page } from '@/lib/pagination/keyset';
 import { buildListHref } from '@/lib/pagination/url';
 import { cn } from '@/lib/utils';
 import { useCanEdit } from '@/components/app/current-user-role';
-import { BulkImportDialog } from '@/components/app/import/bulk-import-dialog';
+
+const BulkImportDialog = dynamic(
+  () => import('@/components/app/import/bulk-import-dialog').then((m) => m.BulkImportDialog),
+  { ssr: false },
+);
 
 export interface CustomersClientProps {
   readonly page: Page<CustomerRow>;
@@ -271,12 +276,14 @@ export function CustomersClient({
         )}
       </div>
 
-      <BulkImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        kind="customers"
-        canImport={canImport}
-      />
+      {importOpen && (
+        <BulkImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          kind="customers"
+          canImport={canImport}
+        />
+      )}
     </div>
   );
 }

@@ -37,7 +37,7 @@ export function InvoicePreviewModal({
   mounted: boolean;
   isPreviewOpen: boolean;
   setIsPreviewOpen: (open: boolean) => void;
-  previewInvoiceData: InvoicePrintViewProps['invoice'];
+  previewInvoiceData: InvoicePrintViewProps['invoice'] | null;
   business: CurrentBusiness;
   displayPrefs: ResolvedDraftDisplayPrefs;
   watchTemplate: string;
@@ -166,12 +166,14 @@ export function InvoicePreviewModal({
                   fontFamily: 'inherit'
                 }}
               >
-                <InvoicePrintView
-                  invoice={previewInvoiceData}
-                  businessStateCode={business.state_code}
-                  printSize={previewPrintSize}
-                  displayPrefs={displayPrefs}
-                />
+                {previewInvoiceData && (
+                  <InvoicePrintView
+                    invoice={previewInvoiceData}
+                    businessStateCode={business.state_code}
+                    printSize={previewPrintSize}
+                    displayPrefs={displayPrefs}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -180,7 +182,7 @@ export function InvoicePreviewModal({
       )}
 
       {/* Hidden print container for preview rendering in draft mode */}
-      {isPreviewOpen && (
+      {isPreviewOpen && previewInvoiceData && (
         <div className="hidden print:block bg-white text-slate-900">
           <InvoicePrintView
             invoice={previewInvoiceData}

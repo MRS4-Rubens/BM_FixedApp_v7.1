@@ -12,11 +12,16 @@ import {
   ReceiptText,
   ArrowRight,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import type { CurrentBusiness } from '@/lib/db/schema';
 import { businessProfileSchema, type BusinessProfileInput } from '@/lib/validations/business';
 import { saveBusinessProfile } from '@/lib/actions/business/save-business-profile';
 import { INDIAN_GST_STATES } from '@/lib/gst/indian-states';
-import { ProfileSpotlightTour } from './profile-spotlight-tour';
+
+const ProfileSpotlightTour = dynamic(
+  () => import('./profile-spotlight-tour').then((m) => m.ProfileSpotlightTour),
+  { ssr: false },
+);
 import {
   GeneralDetailsSection,
   AddressSection,
@@ -325,7 +330,7 @@ export function BusinessProfileForm({
       </form>
 
       {/* On-Screen Registration / Setup Spotlight Tour Component */}
-      {!readOnly && (
+      {!readOnly && isTourOpen && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
           onClose={() => {

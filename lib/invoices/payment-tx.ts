@@ -1,13 +1,14 @@
-import { and, eq, min } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { ActionError } from '@/lib/actions/_shared/errors';
 import { writeAudit, type AuditRequestContext } from '@/lib/audit/log';
 import type { DbTransaction } from '@/lib/db/client';
-import { creditNotes, payments } from '@/lib/db/schema';
+import { payments } from '@/lib/db/schema';
 import { setLocalLockTimeout } from '@/lib/db/transaction';
 import { formatIstDateAsIso, isValidIsoDate } from '@/lib/invoices/ist-date';
 import { lockFinalizedInvoice, lockPayment } from '@/lib/invoices/document-locks';
 import { formatPaiseAsInr, parseRupeesToPaise } from '@/lib/money';
 import {
+  applyPaymentDeltaToBalance,
   loadInvoiceBalance,
   recomputePaymentStatus,
   type PaymentStatus,
@@ -90,18 +91,7 @@ export async function recordPaymentInTransaction(
       );
     }
     // Money cannot go back before the credit note that created the refund due.
-    const [firstCredit] = await tx
-      .select({ date: min(creditNotes.issue_date) })
-      .from(creditNotes)
-      .where(
-        and(
-          eq(creditNotes.original_invoice_id, invoice.id),
-          eq(creditNotes.business_id, businessId),
-          eq(creditNotes.lifecycle_status, 'finalized'),
-          eq(creditNotes.status, 'active'),
-        ),
-      );
-    const firstCreditDate = firstCredit?.date ? String(firstCredit.date).slice(0, 10) : null;
+    const firstCreditDate = balance.firstCreditDate ? String(balance.firstCreditDate).slice(0, 10) : null;
     if (firstCreditDate && input.payment_date < firstCreditDate) {
       const [cY, cM, cD] = firstCreditDate.split('-');
       throw new ActionError(`Refund date cannot be before the credit note date (${cD}/${cM}/${cY}).`, {
@@ -141,8 +131,12 @@ export async function recordPaymentInTransaction(
     throw new ActionError(`Failed to record ${word.toLowerCase()}.`, { code: 'INTERNAL_ERROR' });
   }
 
-  // 7. Recompute and persist payment_status
-  const after = await recomputePaymentStatus(tx, invoice);
+  // 7. Compute post-insert balance in memory under invoice lock and persist payment_status
+  const postBalance = applyPaymentDeltaToBalance(balance, {
+    kind: isRefund ? 'refund' : 'payment',
+    amountPaise,
+  });
+  const after = await recomputePaymentStatus(tx, invoice, { precomputedBalance: postBalance });
 
   // 8. Log in statutory audit log (separate literal actions: the audit-coverage scan checks each pair)
   const auditMetadata = {

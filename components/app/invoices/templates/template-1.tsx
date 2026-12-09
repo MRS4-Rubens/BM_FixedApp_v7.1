@@ -84,10 +84,8 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
   return (
     <div className="template-1-root bg-white border-2 border-slate-700 rounded-lg p-5 text-slate-900 shadow-xs print:p-0 print:border-none print:shadow-none">
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap');
-
         .template-1-root {
-          font-family: 'Century Schoolbook', 'Century', 'Lora', 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
+          font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
         }
 
         @media print {

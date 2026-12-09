@@ -70,13 +70,18 @@ export function useProductSuggestions({
   useEffect(() => {
     if (!activeInputRef) return;
 
+    let rafId: number | null = null;
     const handleUpdate = () => {
-      const rect = activeInputRef.getBoundingClientRect();
-      if (window.innerWidth < 1280 && (rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight)) {
-        setIsProdSuggestionsOpen(false);
-        return;
-      }
-      setActiveInputRect(suggestionRect(activeInputRef));
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const rect = activeInputRef.getBoundingClientRect();
+        if (window.innerWidth < 1280 && (rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight)) {
+          setIsProdSuggestionsOpen(false);
+          return;
+        }
+        setActiveInputRect(suggestionRect(activeInputRef));
+      });
     };
 
     window.addEventListener('scroll', handleUpdate, true);
@@ -86,6 +91,7 @@ export function useProductSuggestions({
     window.visualViewport?.addEventListener('scroll', handleUpdate);
 
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', handleUpdate, true);
       window.removeEventListener('resize', handleUpdate);
       window.visualViewport?.removeEventListener('resize', handleUpdate);

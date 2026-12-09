@@ -74,5 +74,5 @@ export const getPendingRequests = createAuthenticatedAction(
     });
   },
   'get-pending-requests',
-  { requirePlatformAdmin: true }
+  { requirePlatformAdmin: true, rateLimit: false }
 );

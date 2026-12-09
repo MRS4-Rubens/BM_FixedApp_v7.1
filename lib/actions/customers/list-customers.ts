@@ -133,4 +133,5 @@ export const listCustomers = createAuthenticatedAction(
     };
   },
   'list-customers',
+  { rateLimit: false },
 );

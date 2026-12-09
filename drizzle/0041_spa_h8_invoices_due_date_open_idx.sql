@@ -1,0 +1,1 @@
+CREATE INDEX "invoices_due_date_open_idx" ON "invoices" USING btree ("due_date") WHERE "invoices"."lifecycle_status" = 'finalized' AND "invoices"."payment_status" IN ('unpaid', 'partially_paid', 'overdue');

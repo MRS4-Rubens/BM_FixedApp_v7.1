@@ -113,18 +113,73 @@ export async function finalizeDraftInvoiceInTransaction(
   // with nothing written (no line-item rewrite, no number consumed) instead of silently changing the invoice.
   assertDraftTotalsMatch(invoice, taxResult);
 
-  // 5. Update Line Items if any rounding differences occurred (defense in depth)
-  // Since it's finalized, we want to make absolutely sure line items match the calculation.
+  // 5. Update Line Items only if any rounding differences occurred (0 queries on exact match, 1 batched query otherwise)
+  const changedLines: Array<{
+    id: string;
+    taxableValuePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    igstPaise: number;
+    lineTotalPaise: number;
+  }> = [];
+
   for (let i = 0; i < lineItems.length; i++) {
     const li = lineItems[i];
     const calcLi = taxResult.lineItems[i];
-    await tx.update(invoiceLineItems).set({
-      taxable_value_paise: calcLi.taxableValuePaise,
-      cgst_paise: calcLi.cgstPaise,
-      sgst_paise: calcLi.sgstPaise,
-      igst_paise: calcLi.igstPaise,
-      line_total_paise: calcLi.lineTotalPaise
-    }).where(eq(invoiceLineItems.id, li.id));
+    if (
+      li.taxable_value_paise !== calcLi.taxableValuePaise ||
+      li.cgst_paise !== calcLi.cgstPaise ||
+      li.sgst_paise !== calcLi.sgstPaise ||
+      li.igst_paise !== calcLi.igstPaise ||
+      li.line_total_paise !== calcLi.lineTotalPaise
+    ) {
+      changedLines.push({
+        id: li.id,
+        taxableValuePaise: calcLi.taxableValuePaise,
+        cgstPaise: calcLi.cgstPaise,
+        sgstPaise: calcLi.sgstPaise,
+        igstPaise: calcLi.igstPaise,
+        lineTotalPaise: calcLi.lineTotalPaise,
+      });
+    }
+  }
+
+  if (changedLines.length === 1) {
+    const line = changedLines[0];
+    await tx
+      .update(invoiceLineItems)
+      .set({
+        taxable_value_paise: line.taxableValuePaise,
+        cgst_paise: line.cgstPaise,
+        sgst_paise: line.sgstPaise,
+        igst_paise: line.igstPaise,
+        line_total_paise: line.lineTotalPaise,
+      })
+      .where(eq(invoiceLineItems.id, line.id));
+  } else if (changedLines.length > 1) {
+    const valueTuples = changedLines.map(
+      (line) =>
+        sql`(${line.id}::uuid, ${line.taxableValuePaise}::bigint, ${line.cgstPaise}::bigint, ${line.sgstPaise}::bigint, ${line.igstPaise}::bigint, ${line.lineTotalPaise}::bigint)`,
+    );
+    await tx.execute(sql`
+      UPDATE ${invoiceLineItems} AS ili
+      SET
+        taxable_value_paise = v.taxable_value_paise,
+        cgst_paise = v.cgst_paise,
+        sgst_paise = v.sgst_paise,
+        igst_paise = v.igst_paise,
+        line_total_paise = v.line_total_paise
+      FROM (VALUES ${sql.join(valueTuples, sql`, `)}) AS v(
+        id,
+        taxable_value_paise,
+        cgst_paise,
+        sgst_paise,
+        igst_paise,
+        line_total_paise
+      )
+      WHERE ili.id = v.id
+        AND ili.invoice_id = ${params.invoiceId}::uuid
+    `);
   }
 
   // 6. Date validation & FY resolution

@@ -210,4 +210,5 @@ export const listCreditNotes = createAuthenticatedAction(
     };
   },
   'list-credit-notes',
+  { rateLimit: false },
 );

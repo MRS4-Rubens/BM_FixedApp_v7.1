@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Building2,
   FileSpreadsheet,
@@ -14,12 +15,16 @@ import {
 import { SettingsSidePanel, type SettingsNavGroup, type SettingsSaveState } from './settings-side-panel';
 import { BusinessProfileForm } from './business-profile-form';
 import { InvoiceSettingsForm } from './invoice-settings-form';
-import { BillingTab, type SubscriptionHistoryItem } from './billing-tab';
 import { LogoUploadCard } from './logo-upload-card';
-import { UserFeedbackForm } from './user-feedback-form';
-import { AccountDataSection } from './account-data-section';
-import { TeamTab } from './team-tab/team-tab';
-import { NotificationsTab } from './notifications-tab/notifications-tab';
+import type { SubscriptionHistoryItem } from './billing-tab';
+
+const TeamTab = dynamic(() => import('./team-tab/team-tab').then((m) => m.TeamTab));
+const BillingTab = dynamic(() => import('./billing-tab').then((m) => m.BillingTab));
+const UserFeedbackForm = dynamic(() => import('./user-feedback-form').then((m) => m.UserFeedbackForm));
+const AccountDataSection = dynamic(() => import('./account-data-section').then((m) => m.AccountDataSection));
+const NotificationsTab = dynamic(
+  () => import('./notifications-tab/notifications-tab').then((m) => m.NotificationsTab),
+);
 import { useCurrentUserRole } from '@/components/app/current-user-role';
 import type { CurrentBusiness } from '@/lib/db/schema';
 import type { AppRole } from '@/lib/auth/rbac';

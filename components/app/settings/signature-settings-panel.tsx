@@ -1,13 +1,18 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { AlertCircle, CheckCircle2, Lock, PenOff, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { removeBusinessSignature } from '@/lib/actions/business/remove-signature';
-import { SignatureUploadModal } from './signature-upload-modal';
+
+const SignatureUploadModal = dynamic(
+  () => import('./signature-upload-modal').then((m) => m.SignatureUploadModal),
+  { ssr: false },
+);
 
 export interface SignaturePreviewCardProps {
   businessName: string;
@@ -262,12 +267,14 @@ export function SignatureSettingsPanel({
       />
 
       {/* Upload & Adjust Modal */}
-      <SignatureUploadModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        businessName={businessName}
-        onSaved={handleSaved}
-      />
+      {modalOpen && (
+        <SignatureUploadModal
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          businessName={businessName}
+          onSaved={handleSaved}
+        />
+      )}
     </>
   );
 }
