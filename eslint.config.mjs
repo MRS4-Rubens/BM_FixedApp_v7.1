@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
   },
   globalIgnores([
     '.next/**',
+    '.agents/**',
     '.claude/**',
     'out/**',
     'build/**',
