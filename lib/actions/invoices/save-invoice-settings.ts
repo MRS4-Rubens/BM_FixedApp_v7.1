@@ -54,7 +54,8 @@ export const saveInvoiceSettings = createAuthenticatedAction(
     revalidatePath('/settings');
     revalidatePath('/invoices');
     revalidatePath('/invoices/new');
-    revalidatePath('/credit-notes/new');
+    revalidatePath('/credit-notes');
+    revalidatePath('/invoices/[id]/credit-note/new', 'page');
 
     return { success: true };
   },
