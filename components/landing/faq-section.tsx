@@ -7,7 +7,7 @@ const questions = [
   },
   {
     question: 'Can I export data for my CA?',
-    answer: 'Yes. In Reports, you can download a sales report in Excel and share it with your CA. Excel exports are available on Essentials Pro and during the free trial.',
+    answer: 'Yes. In Reports, you can download a sales report in Excel and share it with your CA. Excel exports are available on Essentials and Professional plans and during the free trial.',
   },
   {
     question: 'Is my business data secure?',
@@ -15,7 +15,7 @@ const questions = [
   },
   {
     question: 'Is WhatsApp sharing free?',
-    answer: 'WhatsApp invoice sharing is included with Essentials Pro and during the free trial.',
+    answer: 'WhatsApp invoice sharing is included with Essentials and Professional plans and during the free trial.',
   },
 ]
 
