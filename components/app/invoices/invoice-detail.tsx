@@ -479,7 +479,7 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
                   type="button"
                   onClick={() => window.print()}
                   disabled={!isPrintReady}
-                  className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground transition-all hover:bg-accent shadow-xs cursor-pointer shrink-0 disabled:cursor-wait disabled:opacity-50"
+                  className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground transition-all hover:bg-accent shadow-xs cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
                   title="Print Invoice (System Dialog)"
                 >
                   <Printer className="size-[18px]" />
