@@ -48,7 +48,7 @@ function formatINR(amount: number): string {
  * in the browser near midnight (hydration error). Plain dates ("2026-11-07") are calendar dates and print as-is. */
 function formatDate(dateInput: string | Date | null): string {
   if (!dateInput) return '—';
-  const plain = typeof dateInput === 'string' ? /^(d{4})-(d{2})-(d{2})$/.exec(dateInput) : null;
+  const plain = typeof dateInput === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateInput) : null;
   const { year, month, day } = plain
     ? { year: Number(plain[1]), month: Number(plain[2]), day: Number(plain[3]) }
     : getIstDateParts(new Date(dateInput));
