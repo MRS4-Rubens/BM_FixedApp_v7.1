@@ -313,7 +313,7 @@ function SettingsContent({
           {/* -- NOTIFICATIONS TAB (kept mounted once visited to avoid re-fetching) --- */}
           {(active === 'Notifications' || visitedTabs.Notifications) && (
             <div className={active === 'Notifications' ? undefined : 'hidden'} aria-hidden={active !== 'Notifications'}>
-              <NotificationsTab />
+              <NotificationsTab registrationType={business?.registration_type ?? null} />
             </div>
           )}
         </div>

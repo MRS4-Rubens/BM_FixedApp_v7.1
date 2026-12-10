@@ -267,7 +267,6 @@ describe('DEF-02: Draft credit note editing, clamping, and tenant isolation (PGl
         id: created.id,
         original_invoice_id: inv1Id,
         reason: '02-post-sale-discount',
-        issue_date: todayIst,
         line_items: [
           { original_line_item_id: line1Id, quantity: 2 },
           { original_line_item_id: line2Id, quantity: 1 },
@@ -275,6 +274,11 @@ describe('DEF-02: Draft credit note editing, clamping, and tenant isolation (PGl
       }),
     );
     expect(updated.id).toBe(created.id);
+    const { rows: [savedDraft] } = await pg.query<{ issue_date: string }>(
+      "SELECT to_char(issue_date, 'YYYY-MM-DD') AS issue_date FROM credit_notes WHERE id = $1",
+      [created.id],
+    );
+    expect(savedDraft?.issue_date).toBe(todayIst);
 
     const reloaded = expectSuccess(
       await getCreditNoteFormData({

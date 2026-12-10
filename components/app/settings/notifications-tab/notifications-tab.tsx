@@ -12,7 +12,7 @@ import {
   saveNotificationPreferences,
   type NotificationSettings,
 } from '@/lib/actions/notifications/notification-settings';
-import { GstFrequencyCard } from './gst-frequency-card';
+import { GstFrequencyCard, type GstFrequencyCardProps } from './gst-frequency-card';
 import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import { SettingsSectionBadge } from '../settings-section-badge';
 
@@ -21,7 +21,9 @@ import { SettingsSectionBadge } from '../settings-section-badge';
  * only the switches for categories their role can receive are shown. The GST filing frequency card is a
  * business setting (owner edits; others see it read-only).
  */
-export function NotificationsTab() {
+export function NotificationsTab({ registrationType }: {
+  registrationType: GstFrequencyCardProps['registrationType'] | null;
+}) {
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -203,10 +205,10 @@ export function NotificationsTab() {
         </div>
       </section>
 
-      {settings.gst && settings.categories.includes('gst') && (
+      {settings.gst && registrationType && settings.categories.includes('gst') && (
         <GstFrequencyCard
           frequency={settings.gst.frequency}
-          registrationType={settings.gst.registrationType}
+          registrationType={registrationType}
           canEdit={settings.role === 'owner'}
           onSaved={(frequency) =>
             setSettings((current) => (current && current.gst ? { ...current, gst: { ...current.gst, frequency } } : current))

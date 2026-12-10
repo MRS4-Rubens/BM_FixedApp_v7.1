@@ -91,6 +91,30 @@ test.describe('11 - Notifications bell and settings', () => {
       await page.getByRole('radio', { name: /^Monthly/ }).check();
       await page.getByRole('button', { name: 'Save filing frequency' }).click();
       await expect(page.getByText('GST filing frequency saved.')).toBeVisible({ timeout: 15_000 });
+
+      // Returning to the cached tab picks up the saved registration type and retains unsaved e-mail choices.
+      const sections = page.getByRole('navigation', { name: 'Settings sections' });
+      const profile = sections.getByRole('button', { name: 'Business Profile', exact: true });
+      const notifications = sections.getByRole('button', { name: 'Notifications', exact: true });
+      const registrationType = page.locator('select[name="registration_type"]');
+      const filingFrequency = page.getByRole('group', { name: 'GST filing frequency' });
+      const profileSaved = page.getByText('Profile saved successfully', { exact: true });
+      const saveProfile = async (type: 'composition' | 'regular') => {
+        await profile.click();
+        await registrationType.selectOption(type);
+        await page.getByRole('button', { name: 'Save Profile', exact: true }).click();
+        await expect(profileSaved).toBeVisible({ timeout: 15_000 });
+        await notifications.click();
+      };
+
+      await money.check();
+      await saveProfile('composition');
+      await expect(page.getByText(/Your business is registered under the composition scheme/)).toBeVisible();
+      await expect(filingFrequency).toHaveCount(0);
+      await saveProfile('regular');
+      await expect(filingFrequency.getByRole('radio', { name: /^Monthly/ })).toBeChecked();
+      await expect(money).toBeChecked();
+      await expect(page.getByRole('button', { name: 'Save e-mail choices' })).toBeEnabled();
     } finally {
       // Restore the owner's e-mail choices (defaults) so later runs start the same way.
       try {
