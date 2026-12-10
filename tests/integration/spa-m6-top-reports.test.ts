@@ -54,18 +54,20 @@ describe('SPA-M6: getTopProducts & getTopCustomers SQL CTE parity & edge cases (
   let pg: PGlite;
   let biz1: string;
   let biz2: string;
+  let fy1: string;
   let prodA: string;
   let prodB: string;
   let cust1: string;
+  const statements: string[] = [];
 
   beforeAll(async () => {
     pg = new PGlite();
     await applyMigrations(pg);
-    state.db = drizzle(pg, { schema });
+    state.db = drizzle(pg, { schema, logger: { logQuery: (query) => statements.push(query) } });
 
     biz1 = randomUUID();
     biz2 = randomUUID();
-    const fy1 = randomUUID();
+    fy1 = randomUUID();
     const fy2 = randomUUID();
     prodA = randomUUID();
     prodB = randomUUID();
@@ -358,5 +360,90 @@ describe('SPA-M6: getTopProducts & getTopCustomers SQL CTE parity & edge cases (
     const biz2Custs = await getTopCustomers({ startDate: '2026-12-01', endDate: '2026-12-31', limit: 10 });
     expect(biz2Prods.success && biz2Prods.data.map((p) => p.product_name)).toEqual(['Other Biz Item']);
     expect(biz2Custs.success && biz2Custs.data.map((c) => c.customer_name)).toEqual(['Other Biz Buyer']);
+  });
+
+  it('groups renamed invoice lines and changed billing snapshots once and deducts linked and legacy credits once', async () => {
+    state.businessId = biz1;
+    const firstInvoice = randomUUID();
+    const secondInvoice = randomUUID();
+    const originalLine = randomUUID();
+    const linkedCredit = randomUUID();
+    const legacyCredit = randomUUID();
+
+    await pg.query(
+      `INSERT INTO invoices (
+        id, business_id, customer_id, financial_year_id, invoice_number, invoice_date,
+        billing_name_snapshot, billing_gstin_snapshot, subtotal_paise, grand_total_paise
+      ) VALUES
+        ($1, $3, $4, $5, 'SPA-M6-JAN-1', '2027-01-04', 'Former Buyer Name', NULL, 20000, 20000),
+        ($2, $3, $4, $5, 'SPA-M6-JAN-2', '2027-01-05', 'Later Buyer Name', '27EEEEE4444E1Z1', 20000, 20000)`,
+      [firstInvoice, secondInvoice, biz1, cust1, fy1],
+    );
+    await pg.query(
+      `INSERT INTO invoice_line_items (
+        id, invoice_id, product_id, description, hsn_sac_code, quantity, unit_of_measurement,
+        unit_price_paise, taxable_value_paise, tax_rate_percentage, line_total_paise, sort_order
+      ) VALUES
+        ($1, $2, $4, 'Former Widget Description', '8471', 1, 'PCS', 10000, 10000, 0, 10000, 0),
+        (gen_random_uuid(), $2, $4, 'Former Widget Description', '8471', 1, 'PCS', 10000, 10000, 0, 10000, 1),
+        (gen_random_uuid(), $3, $4, 'Later Widget Description', '8473', 2, 'PCS', 10000, 20000, 0, 20000, 0)`,
+      [originalLine, firstInvoice, secondInvoice, prodA],
+    );
+    await pg.query(
+      `UPDATE invoices SET lifecycle_status = 'finalized',
+        invoice_sequence = CASE WHEN id = $1 THEN 4 ELSE 5 END,
+        finalized_at = now(), seller_name_snapshot = 'Alpha Corp', seller_address_snapshot = '{"line1":"10 Main"}'::jsonb,
+        seller_state_code_snapshot = '27', seller_snapshot_source = 'captured_at_finalization',
+        seller_gstin_snapshot = '27AAAAA1111A1Z5' WHERE id IN ($1, $2)`,
+      [firstInvoice, secondInvoice],
+    );
+    await pg.query(
+      `INSERT INTO credit_notes (
+        id, business_id, original_invoice_id, financial_year_id, credit_note_number, reason,
+        issue_date, subtotal_paise, grand_total_paise
+      ) VALUES
+        ($1, $3, $4, $5, 'SPA-M6-CN-LINKED', 'Linked return', '2027-01-06', 10000, 10000),
+        ($2, $3, $4, $5, 'SPA-M6-CN-LEGACY', 'Legacy return', '2027-01-07', 10000, 10000)`,
+      [linkedCredit, legacyCredit, biz1, firstInvoice, fy1],
+    );
+    const insertCreditLine = (id: string, line: string | null) => pg.query(
+      `INSERT INTO credit_note_line_items (
+        credit_note_id, original_line_item_id, description, hsn_sac_code, quantity, unit_of_measurement,
+        unit_price_paise, taxable_value_paise, tax_rate_percentage, line_total_paise, sort_order
+      ) VALUES ($1, $2, 'Former Widget Description', '8471', 1, 'PCS', 10000, 10000, 0, 10000, 0)`,
+      [id, line],
+    );
+    await insertCreditLine(linkedCredit, originalLine);
+    // Recreate migration 0017's permitted legacy state in the disposable fixture.
+    await pg.exec('ALTER TABLE credit_note_line_items DROP CONSTRAINT cnli_original_line_required');
+    try {
+      await insertCreditLine(legacyCredit, null);
+    } finally {
+      await pg.exec(`ALTER TABLE credit_note_line_items ADD CONSTRAINT cnli_original_line_required
+        CHECK (original_line_item_id IS NOT NULL) NOT VALID`);
+    }
+    await pg.query(
+      `UPDATE credit_notes SET lifecycle_status = 'finalized',
+        credit_note_sequence = CASE WHEN id = $1 THEN 4 ELSE 5 END,
+        finalized_at = now(), seller_name_snapshot = 'Alpha Corp', seller_address_snapshot = '{"line1":"10 Main"}'::jsonb,
+        seller_state_code_snapshot = '27', seller_snapshot_source = 'captured_at_finalization',
+        seller_gstin_snapshot = '27AAAAA1111A1Z5' WHERE id IN ($1, $2)`,
+      [linkedCredit, legacyCredit],
+    );
+
+    const period = { startDate: '2027-01-01', endDate: '2027-01-31', limit: 10 };
+    statements.length = 0;
+    const products = await getTopProducts(period);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatch(/limit \$/i);
+    const customers = await getTopCustomers(period);
+    expect(statements).toHaveLength(2);
+    expect(statements[1]).toMatch(/limit \$/i);
+    expect.soft(products).toMatchObject({ success: true, data: [
+      { product_id: prodA, product_name: 'Widget Pro', hsn_sac_code: '8471', total_revenue_paise: 20000, total_quantity: 2 },
+    ] });
+    expect(customers).toMatchObject({ success: true, data: [
+      { customer_id: cust1, customer_name: 'Saved Buyer Ltd', customer_gstin: '27CCCCC3333C1Z7', total_revenue_paise: 20000 },
+    ] });
   });
 });
