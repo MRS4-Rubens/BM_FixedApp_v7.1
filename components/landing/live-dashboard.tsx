@@ -349,7 +349,7 @@ export function LiveDashboard() {
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-100 bg-teal-50/60 p-2.5">
               <h4 className="basis-full px-1 text-sm font-bold text-teal-950 sm:basis-auto">Quick actions</h4>
               {quickActions.map(({ label, href, icon: Icon }) => (
-                <Link key={href} href={href} className={controlStyle}>
+                <Link key={href} href={href} prefetch={false} className={controlStyle}>
                   <Icon aria-hidden="true" className="size-3.5 text-teal-800" />
                   {label}
                   <ArrowUpRight aria-hidden="true" className="size-3 text-teal-800" />
