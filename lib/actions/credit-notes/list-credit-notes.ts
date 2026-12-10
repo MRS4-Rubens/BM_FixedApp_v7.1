@@ -53,6 +53,51 @@ export interface CreditNoteListItem {
   readonly billing_gstin_snapshot: string | null;
 }
 
+function buildCreditNotePeriodCondition(monthInput: number | undefined, yearInput: number | undefined, now: Date) {
+  const defaults = defaultListPeriod(now);
+  const month = monthInput ?? defaults.month;
+  const year = yearInput ?? defaults.year;
+  const period = resolveListPeriod({ month, year }, now);
+  return or(
+    and(gte(creditNotes.issue_date, period.startDate), lte(creditNotes.issue_date, period.endDate)),
+    and(
+      isNull(creditNotes.issue_date),
+      gte(creditNotes.created_at, new Date(`${period.startDate}T00:00:00.000Z`)),
+      lte(creditNotes.created_at, new Date(`${period.endDate}T23:59:59.999Z`)),
+    ),
+  );
+}
+
+const creditNoteTabCountSchema = z
+  .object({
+    month: z.number().int().min(1).max(12).optional(),
+    year: z.number().int().min(2017).max(2100).optional(),
+  })
+  .strict();
+
+/** Lightweight count-only action for the inactive /invoices Credit Notes tab badge. */
+export const getCreditNotesTabCount = createAuthenticatedAction(
+  creditNoteTabCountSchema,
+  async (input, context): Promise<number> => {
+    const businessId = context.appUser.business_id;
+    if (!businessId) {
+      throw new ActionError('Your account is not linked to a business profile.', {
+        code: 'NO_BUSINESS_LINKED',
+      });
+    }
+    const conditions = [eq(creditNotes.business_id, businessId)];
+    const periodCondition = buildCreditNotePeriodCondition(input.month, input.year, new Date());
+    if (periodCondition) conditions.push(periodCondition);
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(creditNotes)
+      .where(and(...conditions));
+    return row?.count ?? 0;
+  },
+  'get-credit-notes-tab-count',
+  { rateLimit: false },
+);
+
 export const listCreditNotes = createAuthenticatedAction(
   listCreditNotesSchema,
   async (input, context): Promise<Page<CreditNoteListItem>> => {
@@ -69,20 +114,7 @@ export const listCreditNotes = createAuthenticatedAction(
       baseFilterConditions.push(eq(creditNotes.original_invoice_id, input.invoice_id));
     } else {
       // Period filter applied when invoice_id is not given
-      const now = new Date();
-      const defaults = defaultListPeriod(now);
-      const month = input.month ?? defaults.month;
-      const year = input.year ?? defaults.year;
-      const period = resolveListPeriod({ month, year }, now);
-
-      const periodCondition = or(
-        and(gte(creditNotes.issue_date, period.startDate), lte(creditNotes.issue_date, period.endDate)),
-        and(
-          isNull(creditNotes.issue_date),
-          gte(creditNotes.created_at, new Date(`${period.startDate}T00:00:00.000Z`)),
-          lte(creditNotes.created_at, new Date(`${period.endDate}T23:59:59.999Z`)),
-        ),
-      );
+      const periodCondition = buildCreditNotePeriodCondition(input.month, input.year, new Date());
       if (periodCondition) {
         baseFilterConditions.push(periodCondition);
       }

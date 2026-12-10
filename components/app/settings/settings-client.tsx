@@ -159,6 +159,9 @@ export function SettingsClient({
   };
 
   const [active, setActiveTab] = useState<NavItem>(resolveInitialTab);
+  const [visitedTabs, setVisitedTabs] = useState<Partial<Record<NavItem, true>>>(() => ({
+    [resolveInitialTab()]: true,
+  }));
   const contentRef = useRef<HTMLDivElement>(null);
   const [tabSaveStatuses, setTabSaveStatuses] = useState<Partial<Record<NavItem, TabSaveStatus>>>({});
   const { dirty, saveState } = tabSaveStatuses[active] ?? INITIAL_SAVE_STATUS;
@@ -174,6 +177,7 @@ export function SettingsClient({
     if (tab === active) return;
     // The form unmounts, but its in-flight save or last error belongs to this tab.
     if (dirty) updateSaveStatus(active, (status) => ({ ...status, dirty: false }));
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
     // The panel stays in view while scrolling, so a newly opened section must start at its top.
     requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: 'start' }));
@@ -256,12 +260,14 @@ export function SettingsClient({
             />
           )}
 
-          {/* -- USERS & ROLES TAB ------------------------------------------- */}
-          {active === 'Users & Roles' && (
-            <TeamTab
-              onSwitchTab={(tab) => setActive(tab as NavItem)}
-              businessName={business?.trade_name || business?.legal_name || 'your business'}
-            />
+          {/* -- USERS & ROLES TAB (kept mounted once visited to avoid re-fetching) --- */}
+          {(active === 'Users & Roles' || visitedTabs['Users & Roles']) && (
+            <div className={active === 'Users & Roles' ? undefined : 'hidden'} aria-hidden={active !== 'Users & Roles'}>
+              <TeamTab
+                onSwitchTab={(tab) => setActive(tab as NavItem)}
+                businessName={business?.trade_name || business?.legal_name || 'your business'}
+              />
+            </div>
           )}
 
           {/* -- GENERAL TAB ------------------------------------------------- */}
@@ -286,8 +292,12 @@ export function SettingsClient({
           {/* -- USER FEEDBACK TAB ------------------------------------------- */}
           {active === 'User Feedback' && <UserFeedbackForm key={accountId} accountId={accountId} />}
 
-          {/* -- NOTIFICATIONS TAB (feature C): every role manages their own e-mail choices -- */}
-          {active === 'Notifications' && <NotificationsTab />}
+          {/* -- NOTIFICATIONS TAB (kept mounted once visited to avoid re-fetching) --- */}
+          {(active === 'Notifications' || visitedTabs.Notifications) && (
+            <div className={active === 'Notifications' ? undefined : 'hidden'} aria-hidden={active !== 'Notifications'}>
+              <NotificationsTab />
+            </div>
+          )}
         </div>
 
         <SettingsSidePanel

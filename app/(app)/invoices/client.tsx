@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useOptimistic, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -103,6 +103,7 @@ export function InvoicesClient({
   const router = useRouter();
   const canEdit = useCanEdit();
   const [isPending, startTransition] = useTransition();
+  const [optimisticTab, setOptimisticTab] = useOptimistic(activeTab);
   const [listError, setListError] = useState<string | null>(null);
 
   const [search, setSearch] = useState(currentParams.q ?? '');
@@ -190,13 +191,14 @@ export function InvoicesClient({
   }
 
   function handleTabChange(tab: 'invoices' | 'credit_notes') {
-    if (tab === activeTab) return;
+    if (tab === optimisticTab) return;
     const targetHref = buildListHref('/invoices', {
       tab,
       month: currentParams.month,
       year: currentParams.year,
     });
     startTransition(() => {
+      setOptimisticTab(tab);
       router.replace(targetHref);
     });
   }
@@ -310,7 +312,7 @@ export function InvoicesClient({
             onClick={() => handleTabChange('invoices')}
             className={cn(
               "px-3 sm:px-4 py-2 text-xs sm:text-[14px] font-bold rounded-lg transition-all cursor-pointer border text-center justify-center flex items-center",
-              activeTab === 'invoices'
+              optimisticTab === 'invoices'
                 ? "bg-primary text-primary-foreground border-primary shadow-xs"
                 : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent"
             )}
@@ -322,7 +324,7 @@ export function InvoicesClient({
             onClick={() => handleTabChange('credit_notes')}
             className={cn(
               "px-3 sm:px-4 py-2 text-xs sm:text-[14px] font-bold rounded-lg transition-all cursor-pointer border flex items-center justify-center gap-1.5 text-center",
-              activeTab === 'credit_notes'
+              optimisticTab === 'credit_notes'
                 ? "bg-red-600 text-white border-red-700 shadow-xs"
                 : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent"
             )}
