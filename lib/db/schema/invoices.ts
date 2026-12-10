@@ -73,6 +73,10 @@ export const invoices = pgTable('invoices', {
   index('invoices_archival_retry_idx')
     .on(table.finalized_at)
     .where(sql`${table.archival_status} IN ('pending', 'failed') AND ${table.archival_attempts} < 5`),
+  // SPA-H8: partial index matching daily-notifications loadMoney() predicate on due_date.
+  index('invoices_due_date_open_idx')
+    .on(table.due_date)
+    .where(sql`${table.lifecycle_status} = 'finalized' AND ${table.payment_status} IN ('unpaid', 'partially_paid', 'overdue')`),
   index('invoices_biz_lifecycle_date_idx').on(
     table.business_id,
     table.lifecycle_status,

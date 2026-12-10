@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, BadgeCheck } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -11,14 +12,35 @@ import { ConsoleHeader } from './admin-console/console-header';
 import { KpiCards } from './admin-console/kpi-cards';
 import { TabNav } from './admin-console/tab-nav';
 import { OverviewTab } from './admin-console/overview-tab';
-import { PendingClaimsTab } from './admin-console/pending-claims-tab';
-import { BusinessesTab } from './admin-console/businesses-tab';
-import { UsersTab } from './admin-console/users-tab';
-import { SettingsTab } from './admin-console/settings-tab';
-import { RejectClaimDialog } from './admin-console/reject-claim-dialog';
-import { ManageSubscriptionDialog } from './admin-console/manage-subscription-dialog';
-import { ProofLightbox } from './admin-console/proof-lightbox';
-import { BusinessIdentityDialog } from './business-identity-dialog';
+
+const PendingClaimsTab = dynamic(
+  () => import('./admin-console/pending-claims-tab').then((m) => m.PendingClaimsTab),
+);
+const BusinessesTab = dynamic(
+  () => import('./admin-console/businesses-tab').then((m) => m.BusinessesTab),
+);
+const UsersTab = dynamic(
+  () => import('./admin-console/users-tab').then((m) => m.UsersTab),
+);
+const SettingsTab = dynamic(
+  () => import('./admin-console/settings-tab').then((m) => m.SettingsTab),
+);
+const RejectClaimDialog = dynamic(
+  () => import('./admin-console/reject-claim-dialog').then((m) => m.RejectClaimDialog),
+  { ssr: false },
+);
+const ManageSubscriptionDialog = dynamic(
+  () => import('./admin-console/manage-subscription-dialog').then((m) => m.ManageSubscriptionDialog),
+  { ssr: false },
+);
+const ProofLightbox = dynamic(
+  () => import('./admin-console/proof-lightbox').then((m) => m.ProofLightbox),
+  { ssr: false },
+);
+const BusinessIdentityDialog = dynamic(
+  () => import('./business-identity-dialog').then((m) => m.BusinessIdentityDialog),
+  { ssr: false },
+);
 import { useCopyFeedback } from './admin-console/use-copy-feedback';
 import { useBusinessDirectory } from './admin-console/use-business-directory';
 import { useUserDirectory } from './admin-console/use-user-directory';
@@ -191,89 +213,93 @@ export function AdminConsole({
       {/* ========================================================================= */}
       {/* MODAL 1: REJECT CLAIM DIALOG */}
       {/* ========================================================================= */}
-      <RejectClaimDialog
-        rejectingClaim={claims.rejectingClaim}
-        onClose={() => claims.setRejectingClaim(null)}
-        isPending={claims.isPending}
-        startTransition={claims.startTransition}
-      />
+      {claims.rejectingClaim && (
+        <RejectClaimDialog
+          rejectingClaim={claims.rejectingClaim}
+          onClose={() => claims.setRejectingClaim(null)}
+          isPending={claims.isPending}
+          startTransition={claims.startTransition}
+        />
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL 2: MANAGE BUSINESS SUBSCRIPTION & HISTORICAL LEDGER */}
       {/* ========================================================================= */}
-      <ManageSubscriptionDialog
-        selectedBiz={manageSub.selectedBiz}
-        onClose={() => manageSub.setSelectedBiz(null)}
-        isPending={claims.isPending}
-        bizHistory={manageSub.bizHistory}
-        bizHistoryPage={manageSub.bizHistoryPage}
-        loadingHistory={manageSub.loadingHistory}
-        overridePlan={manageSub.overridePlan}
-        overrideStatus={manageSub.overrideStatus}
-        overrideEndsAt={manageSub.overrideEndsAt}
-        overrideReason={manageSub.overrideReason}
-        onChangeReason={manageSub.setOverrideReason}
-        overrideError={manageSub.overrideError}
-        isSaveDisabled={manageSub.isSaveDisabled}
-        onChangePlan={manageSub.setOverridePlan}
-        onChangeStatus={manageSub.setOverrideStatus}
-        onChangeEndsAt={manageSub.changeEndsAt}
-        onSetPresetDate={manageSub.handleSetPresetDate}
-        onSetGracePeriod={manageSub.handleSetGracePeriod}
-        onSaveOverride={manageSub.handleSaveOverride}
-        onSetBizHistoryPage={manageSub.setBizHistoryPage}
-        onViewProof={(requestId, businessName, utr) =>
-          proof.openProof({ id: requestId, businessName, paymentReference: utr })
-        }
-        onCopy={handleCopy}
-        copiedKey={copiedKey}
-      />
+      {manageSub.selectedBiz && (
+        <ManageSubscriptionDialog
+          selectedBiz={manageSub.selectedBiz}
+          onClose={() => manageSub.setSelectedBiz(null)}
+          isPending={claims.isPending}
+          bizHistory={manageSub.bizHistory}
+          bizHistoryPage={manageSub.bizHistoryPage}
+          loadingHistory={manageSub.loadingHistory}
+          overridePlan={manageSub.overridePlan}
+          overrideStatus={manageSub.overrideStatus}
+          overrideEndsAt={manageSub.overrideEndsAt}
+          overrideReason={manageSub.overrideReason}
+          onChangeReason={manageSub.setOverrideReason}
+          overrideError={manageSub.overrideError}
+          isSaveDisabled={manageSub.isSaveDisabled}
+          onChangePlan={manageSub.setOverridePlan}
+          onChangeStatus={manageSub.setOverrideStatus}
+          onChangeEndsAt={manageSub.changeEndsAt}
+          onSetPresetDate={manageSub.handleSetPresetDate}
+          onSetGracePeriod={manageSub.handleSetGracePeriod}
+          onSaveOverride={manageSub.handleSaveOverride}
+          onSetBizHistoryPage={manageSub.setBizHistoryPage}
+          onViewProof={(requestId, businessName, utr) =>
+            proof.openProof({ id: requestId, businessName, paymentReference: utr })
+          }
+          onCopy={handleCopy}
+          copiedKey={copiedKey}
+        />
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL 2B: BUSINESS IDENTITY (GSTIN / STATE) CORRECTION DIALOG */}
       {/* ========================================================================= */}
-      <BusinessIdentityDialog
-        business={
-          identityBusiness
-            ? {
-                id: identityBusiness.id,
-                legalName: identityBusiness.legalName,
-                gstin: identityBusiness.gstin,
-                stateCode: identityBusiness.stateCode,
-                panNeedsCorrection: identityBusiness.panNeedsCorrection,
-              }
-            : null
-        }
-        open={!!identityBusiness}
-        onOpenChange={(open) => {
-          if (!open) setIdentityBusiness(null);
-        }}
-        onSaved={() => {
-          setIdentityBusiness(null);
-          claims.startTransition(() => {
-            router.refresh();
-          });
-        }}
-      />
+      {identityBusiness && (
+        <BusinessIdentityDialog
+          business={{
+            id: identityBusiness.id,
+            legalName: identityBusiness.legalName,
+            gstin: identityBusiness.gstin,
+            stateCode: identityBusiness.stateCode,
+            panNeedsCorrection: identityBusiness.panNeedsCorrection,
+          }}
+          open={!!identityBusiness}
+          onOpenChange={(open) => {
+            if (!open) setIdentityBusiness(null);
+          }}
+          onSaved={() => {
+            setIdentityBusiness(null);
+            claims.startTransition(() => {
+              router.refresh();
+            });
+          }}
+        />
+      )}
 
       {/* ========================================================================= */}
       {/* MODAL 3: SCREENSHOT LIGHTBOX MODAL (SEC-003) */}
       {/* ========================================================================= */}
-      <ProofLightbox
-        proofViewer={proof.proofViewer}
-        onClose={proof.closeProof}
-        onRetry={proof.openProof}
-        onImageError={() => {
-          proof.setProofViewer((current) => {
-            if (!current || current.status !== 'ready' || current.requestId !== proof.proofViewer?.requestId) return current;
-            return {
-              ...current,
-              status: 'error',
-              message: 'This secure link has expired or could not be loaded. Click Try again to load a fresh one.',
-            };
-          });
-        }}
-      />
+      {proof.proofViewer && (
+        <ProofLightbox
+          proofViewer={proof.proofViewer}
+          onClose={proof.closeProof}
+          onRetry={proof.openProof}
+          onImageError={() => {
+            proof.setProofViewer((current) => {
+              if (!current || current.status !== 'ready' || current.requestId !== proof.proofViewer?.requestId) return current;
+              return {
+                ...current,
+                status: 'error',
+                message: 'This secure link has expired or could not be loaded. Click Try again to load a fresh one.',
+              };
+            });
+          }}
+        />
+      )}
 
       {/* Approve Claim Confirmation Dialog */}
       <ConfirmDialog

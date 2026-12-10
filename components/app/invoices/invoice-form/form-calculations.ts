@@ -58,18 +58,22 @@ export function computeInvoiceTaxPreview({
   sortedGstRates: number[];
 } {
   const sortedTaxRates = [...taxRates].sort((a, b) => Number(a.rate_percentage) - Number(b.rate_percentage));
+  const taxRateById = new Map<string, number>();
+  for (const tr of taxRates) {
+    taxRateById.set(tr.id, Number(tr.rate_percentage));
+  }
 
   let taxResult: TaxCalculationResult | null = null;
   if (lineItems && lineItems.length > 0) {
     try {
       const taxLineItemInputs: TaxLineItemInput[] = lineItems
         .map((li) => {
-          const ratePct = taxRates.find((tr) => tr.id === li.tax_rate_id)?.rate_percentage || 0;
+          const ratePct = li.tax_rate_id ? (taxRateById.get(li.tax_rate_id) ?? 0) : 0;
           return buildPreviewTaxLineInput({
             quantity: li.quantity,
             unitPriceRupees: li.unit_price,
             discountPercent: li.discount,
-            taxRatePercentage: Number(ratePct),
+            taxRatePercentage: ratePct,
           });
         })
         .filter((li): li is TaxLineItemInput => li !== null);

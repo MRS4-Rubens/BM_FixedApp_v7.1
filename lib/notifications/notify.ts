@@ -33,19 +33,22 @@ export interface NotifyResult {
 
 const NOTHING: NotifyResult = { created: 0, emailNowIds: [] };
 
-export async function notify(executor: Executor, input: NotifyInput): Promise<NotifyResult> {
+export interface NotifyMember {
+  readonly id: string;
+  readonly role: string;
+  readonly email: string | null;
+  readonly prefs: unknown;
+}
+
+export type NotificationInsertRow = typeof notifications.$inferInsert;
+
+export function buildNotificationRows(
+  members: readonly NotifyMember[],
+  input: Pick<NotifyInput, 'businessId' | 'draft' | 'recipientUserIds' | 'onlyRoles'>,
+): NotificationInsertRow[] {
   const { businessId, draft } = input;
   const category = NOTIFICATION_KIND_CATEGORY[draft.kind];
-  if (input.recipientUserIds !== undefined && input.recipientUserIds.length === 0) return NOTHING;
-
-  const members = await executor
-    .select({ id: users.id, role: users.role, email: users.email, prefs: users.notification_prefs })
-    .from(users)
-    .where(
-      input.recipientUserIds === undefined
-        ? eq(users.business_id, businessId)
-        : and(eq(users.business_id, businessId), inArray(users.id, [...input.recipientUserIds])),
-    );
+  if (input.recipientUserIds !== undefined && input.recipientUserIds.length === 0) return [];
 
   const allowedRoles = CATEGORY_ROLES[category].filter(
     (role) => input.onlyRoles === undefined || input.onlyRoles.includes(role),
@@ -53,9 +56,9 @@ export async function notify(executor: Executor, input: NotifyInput): Promise<No
   const recipients = members.filter(
     (member) => input.recipientUserIds !== undefined || (isAppRole(member.role) && allowedRoles.includes(member.role)),
   );
-  if (recipients.length === 0) return NOTHING;
+  if (recipients.length === 0) return [];
 
-  const rows = recipients.map((member) => {
+  return recipients.map((member) => {
     const hasAddress = typeof member.email === 'string' && member.email.includes('@');
     const emailWanted = hasAddress && wantsEmail(resolveNotificationPrefs(member.prefs), category, draft.urgent);
     return {
@@ -71,6 +74,23 @@ export async function notify(executor: Executor, input: NotifyInput): Promise<No
       email_state: emailWanted ? ('pending' as const) : ('skipped' as const),
     };
   });
+}
+
+export async function notify(executor: Executor, input: NotifyInput): Promise<NotifyResult> {
+  const { businessId } = input;
+  if (input.recipientUserIds !== undefined && input.recipientUserIds.length === 0) return NOTHING;
+
+  const members = await executor
+    .select({ id: users.id, role: users.role, email: users.email, prefs: users.notification_prefs })
+    .from(users)
+    .where(
+      input.recipientUserIds === undefined
+        ? eq(users.business_id, businessId)
+        : and(eq(users.business_id, businessId), inArray(users.id, [...input.recipientUserIds])),
+    );
+
+  const rows = buildNotificationRows(members, input);
+  if (rows.length === 0) return NOTHING;
 
   const inserted = await executor
     .insert(notifications)

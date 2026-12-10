@@ -1,6 +1,6 @@
-import { and, asc, eq, gt, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
-import { businesses, notifications, platformSettings } from '@/lib/db/schema';
+import { businesses, notifications, platformSettings, users } from '@/lib/db/schema';
 import { logError } from '@/lib/actions/_shared/logger';
 import { getIndianFinancialYearForDate } from '@/lib/invoices/financial-year';
 import { ARCHIVAL_MAX_ATTEMPTS } from '@/lib/storage/archival-config';
@@ -17,7 +17,7 @@ import {
   pdfArchivalFailedDraft,
   type NotificationDraft,
 } from './messages';
-import { notify } from './notify';
+import { buildNotificationRows, notify, type NotificationInsertRow, type NotifyMember } from './notify';
 import { planReminderDrafts } from './plan-reminders';
 
 /** Notifications older than this are deleted (read or not). */
@@ -258,6 +258,8 @@ export async function runDailyNotifications(
       .limit(BUSINESS_PAGE);
     if (page.length === 0) break;
 
+    const pageDrafts: Array<{ businessId: string; items: DraftWithAudience[] }> = [];
+
     for (const business of page) {
       processed += 1;
       const items: DraftWithAudience[] = [];
@@ -296,18 +298,76 @@ export async function runDailyNotifications(
         items.push({ draft: pdfArchivalFailedDraft(doc.kind, doc.id, doc.number) });
       }
 
+      if (items.length > 0) {
+        pageDrafts.push({ businessId: business.id, items });
+      }
+    }
+
+    if (pageDrafts.length > 0) {
+      const targetBizIds = pageDrafts.map((entry) => entry.businessId);
       try {
-        for (const item of items) {
-          const result = await notify(db, {
-            businessId: business.id,
-            draft: item.draft,
-            ...(item.ownerOnly ? { onlyRoles: ['owner'] as const } : {}),
-          });
-          created += result.created;
+        const allMembers = await db
+          .select({
+            id: users.id,
+            business_id: users.business_id,
+            role: users.role,
+            email: users.email,
+            prefs: users.notification_prefs,
+          })
+          .from(users)
+          .where(inArray(users.business_id, targetBizIds));
+
+        const membersByBiz = new Map<string, NotifyMember[]>();
+        for (const member of allMembers) {
+          if (!member.business_id) continue;
+          const list = membersByBiz.get(member.business_id) ?? [];
+          list.push(member);
+          membersByBiz.set(member.business_id, list);
         }
-      } catch (error: unknown) {
-        businessErrors += 1;
-        logError('daily-notifications', error, { businessId: business.id });
+
+        const pageRows: NotificationInsertRow[] = [];
+        for (const entry of pageDrafts) {
+          const members = membersByBiz.get(entry.businessId) ?? [];
+          if (members.length === 0) continue;
+          for (const item of entry.items) {
+            pageRows.push(
+              ...buildNotificationRows(members, {
+                businessId: entry.businessId,
+                draft: item.draft,
+                ...(item.ownerOnly ? { onlyRoles: ['owner'] as const } : {}),
+              }),
+            );
+          }
+        }
+
+        const INSERT_CHUNK_SIZE = 1000;
+        for (let offset = 0; offset < pageRows.length; offset += INSERT_CHUNK_SIZE) {
+          const chunk = pageRows.slice(offset, offset + INSERT_CHUNK_SIZE);
+          const res = await db
+            .insert(notifications)
+            .values(chunk)
+            .onConflictDoNothing({
+              target: [notifications.user_id, notifications.business_id, notifications.dedupe_key],
+            });
+          created += Number((res as { rowCount?: number | null }).rowCount ?? 0);
+        }
+      } catch {
+        // Fallback to per-business inserts so a single business failure never drops the rest of the page.
+        for (const entry of pageDrafts) {
+          try {
+            for (const item of entry.items) {
+              const result = await notify(db, {
+                businessId: entry.businessId,
+                draft: item.draft,
+                ...(item.ownerOnly ? { onlyRoles: ['owner'] as const } : {}),
+              });
+              created += result.created;
+            }
+          } catch (error: unknown) {
+            businessErrors += 1;
+            logError('daily-notifications', error, { businessId: entry.businessId });
+          }
+        }
       }
     }
     lastId = page[page.length - 1]?.id ?? null;
@@ -321,11 +381,17 @@ export async function runDailyNotifications(
 
   const emails = await deliverNotificationEmails(options.send ? { send: options.send } : {});
   await expireStaleEmailQueue();
-  const deleted = await db
+  const deleteRes = await db
     .delete(notifications)
-    .where(lt(notifications.created_at, new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * 86_400_000)))
-    .returning({ id: notifications.id });
+    .where(lt(notifications.created_at, new Date(now.getTime() - NOTIFICATION_RETENTION_DAYS * 86_400_000)));
 
-  return { days, businesses: processed, created, businessErrors, emails, deleted: deleted.length };
+  return {
+    days,
+    businesses: processed,
+    created,
+    businessErrors,
+    emails,
+    deleted: Number((deleteRes as { rowCount?: number | null }).rowCount ?? 0),
+  };
 }
 

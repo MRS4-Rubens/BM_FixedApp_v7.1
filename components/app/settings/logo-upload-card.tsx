@@ -28,7 +28,9 @@ interface LogoUploadCardProps {
 }
 
 export function LogoUploadCard({ business }: LogoUploadCardProps) {
-  const [isPending, startTransition] = useTransition();
+  const [isTransitionPending, startTransition] = useTransition();
+  const [isRemoving, setIsRemoving] = useState(false);
+  const isPending = isTransitionPending || isRemoving;
   const [dragActive, setDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -172,26 +174,27 @@ export function LogoUploadCard({ business }: LogoUploadCardProps) {
   };
 
   const onConfirmRemove = async () => {
-    startTransition(async () => {
-      try {
-        setErrorMessage(null);
-        setSuccessMessage(null);
+    setIsRemoving(true);
+    try {
+      setErrorMessage(null);
+      setSuccessMessage(null);
 
-        const result = await removeBusinessLogo({});
-        if (result.success) {
-          setHasSavedLogo(false);
-          setSavedLogoKey('');
-          setPreviewDataUrl(null);
-          setSelectedFile(null);
-          setSuccessMessage('Business logo removed successfully.');
-          setTimeout(() => setSuccessMessage(null), 4000);
-        } else {
-          setErrorMessage(result.error.message || 'Failed to remove logo.');
-        }
-      } catch (err: unknown) {
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to remove logo.');
+      const result = await removeBusinessLogo({});
+      if (result.success) {
+        setHasSavedLogo(false);
+        setSavedLogoKey('');
+        setPreviewDataUrl(null);
+        setSelectedFile(null);
+        setSuccessMessage('Business logo removed successfully.');
+        setTimeout(() => setSuccessMessage(null), 4000);
+      } else {
+        setErrorMessage(result.error.message || 'Failed to remove logo.');
       }
-    });
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to remove logo.');
+    } finally {
+      setIsRemoving(false);
+    }
   };
 
   return (

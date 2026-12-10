@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { ChevronDown, GripVertical, Trash2 } from 'lucide-react';
@@ -19,7 +19,7 @@ const REORDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Home', 'End']);
 
 const tableInputCls = "w-full rounded-md border border-border bg-background px-2 py-1 text-sm font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring focus:border-ring hover:border-muted-foreground/20 shadow-sm transition-all";
 
-export function LineItemRow({
+export const LineItemRow = memo(function LineItemRow({
   fieldId,
   idx,
   fieldsLength,
@@ -97,11 +97,13 @@ export function LineItemRow({
     ] as const,
   });
 
+  const taxRateById = useMemo(() => new Map(taxRates.map((tr) => [tr.id, Number(tr.rate_percentage)])), [taxRates]);
+
   const qty = Number(qtyVal) || 0;
   const rate = Number(rateVal) || 0;
   const disc = Number(discVal) || 0;
   const trId = trIdVal;
-  const trPct = Number(taxRates.find((tr) => tr.id === trId)?.rate_percentage || 0);
+  const trPct = taxRateById.get(trId) ?? 0;
 
   const lineGross = rate * qty;
   const discountAmount = lineGross * (disc / 100);
@@ -391,4 +393,4 @@ export function LineItemRow({
       </td>
     </tr>
   );
-}
+});

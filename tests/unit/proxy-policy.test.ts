@@ -247,3 +247,68 @@ describe('6.3 matcher coverage and filesystem synchronization', () => {
   });
 });
 
+describe('6.4 SPA-H2 session_data cookie forwarding in proxy', () => {
+  beforeEach(() => {
+    middlewareSpy.mockReset();
+  });
+
+  it('forwards newly minted session_data cookie onto request headers while preserving Set-Cookie', async () => {
+    const request = new NextRequest('http://localhost/dashboard', {
+      method: 'GET',
+      headers: new Headers({
+        cookie: '__Secure-neon-auth.session_token=tok123; __Secure-neon-auth.local.session_data=stale-jwt; sidebar:collapsed=true',
+      }),
+    });
+    const upstreamHeaders = new Headers(request.headers);
+    upstreamHeaders.set('x-neon-auth-middleware', 'true');
+    const mwResponse = NextResponse.next({ request: { headers: upstreamHeaders } });
+    const fresh = '__Secure-neon-auth.local.session_data=fresh-jwt-token; Path=/; Secure; HttpOnly; SameSite=Strict';
+    const other = 'other=example; Path=/; Secure';
+    mwResponse.headers.append('set-cookie', fresh);
+    mwResponse.headers.append('set-cookie', other);
+    mwResponse.headers.set('x-custom-mw', 'ok');
+    const overrideHeaders = mwResponse.headers.get('x-middleware-override-headers');
+    middlewareSpy.mockResolvedValueOnce(mwResponse);
+
+    const res = await proxy(request);
+    expect(res).toBe(mwResponse);
+    expect(res.headers.get('x-custom-mw')).toBe('ok');
+    expect(res.headers.getSetCookie()).toEqual([fresh, other]);
+    expect(res.headers.get('x-middleware-override-headers')).toBe(overrideHeaders);
+    expect(res.headers.get('x-middleware-request-x-neon-auth-middleware')).toBe('true');
+
+    const forwardedCookie = res.headers.get('x-middleware-request-cookie') ?? '';
+    expect(forwardedCookie).toContain('__Secure-neon-auth.session_token=tok123');
+    expect(forwardedCookie).toContain('__Secure-neon-auth.local.session_data=fresh-jwt-token');
+    expect(forwardedCookie).toContain('sidebar:collapsed=true');
+    expect(forwardedCookie).not.toContain('stale-jwt');
+  });
+
+  it('leaves cleared session data out of the forwarded request cookies', async () => {
+    const request = new NextRequest('http://localhost/dashboard', { headers: { cookie: 'sidebar:collapsed=true' } });
+    const response = NextResponse.next({ request: { headers: new Headers(request.headers) } });
+    const clear = '__Secure-neon-auth.local.session_data=; Path=/; Secure; HttpOnly; Max-Age=0';
+    response.headers.append('set-cookie', clear);
+    middlewareSpy.mockResolvedValueOnce(response);
+
+    const res = await proxy(request);
+    expect(res.headers.get('x-middleware-request-cookie')).toBe('sidebar:collapsed=true');
+    expect(res.headers.getSetCookie()).toEqual([clear]);
+  });
+
+  it('does not rewrite redirect responses or responses without a refreshed session_data cookie', async () => {
+    const redirectRes = NextResponse.redirect(new URL('/login', 'http://localhost/dashboard'));
+    middlewareSpy.mockResolvedValueOnce(redirectRes);
+
+    const req1 = new NextRequest('http://localhost/dashboard', { method: 'GET' });
+    const res1 = await proxy(req1);
+    expect(res1).toBe(redirectRes);
+
+    const passRes = NextResponse.next();
+    middlewareSpy.mockResolvedValueOnce(passRes);
+    const req2 = new NextRequest('http://localhost/dashboard', { method: 'GET' });
+    const res2 = await proxy(req2);
+    expect(res2).toBe(passRes);
+  });
+});
+

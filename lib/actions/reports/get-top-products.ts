@@ -121,4 +121,4 @@ export const getTopProducts = createAuthenticatedAction(getTopProductsSchema, as
   netResults.sort((a, b) => b.total_revenue_paise - a.total_revenue_paise);
 
   return netResults.slice(0, input.limit);
-}, 'get-top-products');
+}, 'get-top-products', { rateLimit: false });

@@ -54,12 +54,19 @@ const getPageTitleAndPlaceholder = (pathname: string, invoiceTab: string | null)
     return { title: 'Settings', placeholder: 'Search Settings' }
   }
   if (pathname.startsWith('/admin')) {
-    return { title: 'Admin Console', placeholder: 'Search platform records, businesses, UTRs...' }
+    return { title: 'Admin Console', placeholder: '' }
   }
   return { title: 'Invoice BizFolio', placeholder: 'Search...' }
 }
 
+export function shouldShowTopbarSearch(pathname: string): boolean {
+  return pathname !== '/admin' && !pathname.startsWith('/admin/')
+}
+
 export function resolveTopbarSearchHref(pathname: string, rawQuery: string, invoiceTab: string | null = null): string {
+  if (!shouldShowTopbarSearch(pathname)) {
+    return '/admin'
+  }
   const q = rawQuery.trim()
   if (pathname === '/customers' || pathname.startsWith('/customers/')) {
     return q ? `/customers?q=${encodeURIComponent(q)}` : '/customers'
@@ -88,6 +95,7 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
   const invoiceTab = searchParams.get('tab')
   const router = useRouter()
   const { title, placeholder } = getPageTitleAndPlaceholder(pathname, invoiceTab)
+  const showSearch = shouldShowTopbarSearch(pathname)
 
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -96,6 +104,7 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
   const helpRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    if (!showSearch) return
     function handleShortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
@@ -104,7 +113,7 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [])
+  }, [showSearch])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -151,27 +160,29 @@ export function AppTopbar({ notificationsEnabled = false }: AppTopbarProps = {})
 
       {/* Right controls */}
       <div className="flex items-center gap-2 sm:gap-2.5">
-        {/* Search */}
-        <form
-          onSubmit={handleSearchSubmit}
-          className="hidden sm:flex w-48 lg:w-72 items-center justify-between rounded-xl border border-border/50 bg-background/60 hover:bg-accent/80 focus-within:bg-background focus-within:border-indigo-500/40 focus-within:ring-2 focus-within:ring-indigo-500/10 transition-all duration-200 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-sm"
-        >
-          <div className="flex flex-1 items-center gap-2 min-w-0">
-            <Search className="size-3.5 shrink-0 text-muted-foreground/80" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={placeholder}
-              aria-label={placeholder}
-              className="w-full bg-transparent text-xs font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none truncate"
-            />
-          </div>
-          <kbd className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground border border-border/30 shrink-0 ml-2">
-            ⌘K
-          </kbd>
-        </form>
+        {/* Search (omitted on /admin, which has dedicated in-tab directory search) */}
+        {showSearch && (
+          <form
+            onSubmit={handleSearchSubmit}
+            className="hidden sm:flex w-48 lg:w-72 items-center justify-between rounded-xl border border-border/50 bg-background/60 hover:bg-accent/80 focus-within:bg-background focus-within:border-indigo-500/40 focus-within:ring-2 focus-within:ring-indigo-500/10 transition-all duration-200 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-sm"
+          >
+            <div className="flex flex-1 items-center gap-2 min-w-0">
+              <Search className="size-3.5 shrink-0 text-muted-foreground/80" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={placeholder}
+                aria-label={placeholder}
+                className="w-full bg-transparent text-xs font-semibold text-foreground placeholder:text-muted-foreground focus:outline-none truncate"
+              />
+            </div>
+            <kbd className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground border border-border/30 shrink-0 ml-2">
+              ⌘K
+            </kbd>
+          </form>
+        )}
 
         {/* Feature C: notifications bell */}
         {notificationsEnabled && <NotificationBell />}

@@ -5,7 +5,7 @@ import { ArrowLeft, Ban, BellRing, Check, CheckCircle2, Copy, Crown, Download, F
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatPaiseAsInr } from '@/lib/money'
 import { sumActiveCreditedPaise, sumActivePaidPaise, sumActiveRefundedPaise, summarizeSettlement } from '@/lib/invoices/settlement'
 import { emailInvoice } from '@/lib/actions/invoices/email-invoice'
@@ -17,10 +17,16 @@ import { getDisplayInvoiceStatus, getDisplayStatusLabel } from '@/lib/invoices/s
 import { PaymentSection } from './payment-section'
 import { HistoryLoadNotice } from './history-load-notice'
 import { cn } from '@/lib/utils'
-import { InvoicePrintView, type InvoicePrintViewProps } from './invoice-print-view'
+import dynamic from 'next/dynamic'
+import { InvoicePrintViewClient } from './invoice-print-view-client'
+import type { InvoicePrintViewProps } from './invoice-print-view'
 import { generateWhatsAppInvoiceUrl } from '@/lib/subscriptions/whatsapp'
 import { canShareInvoiceOnWhatsApp } from '@/lib/subscriptions/entitlements'
-import { UpgradePromptModal } from '@/components/app/subscription/upgrade-prompt-modal'
+
+const UpgradePromptModal = dynamic(
+  () => import('@/components/app/subscription/upgrade-prompt-modal').then((m) => m.UpgradePromptModal),
+  { ssr: false },
+)
 import { useCanEdit } from '@/components/app/current-user-role'
 import type { InvoiceDisplayPrefs } from '@/lib/db/schema/_display_prefs'
 import { formatIstDate, formatIstDateAsIso } from '@/lib/invoices/ist-date'
@@ -113,6 +119,11 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
   const [copied, setCopied] = useState(false)
   const [showWhatsAppUpgradeModal, setShowWhatsAppUpgradeModal] = useState(false)
+  const printTarget = `${invoice.id}/${invoice.invoice_template ?? ''}`
+  const [readyPrintTarget, setReadyPrintTarget] = useState<string | null>(null)
+  const isPrintReady = readyPrintTarget === printTarget
+  const markPrintReady = useCallback(() => setReadyPrintTarget(printTarget), [printTarget])
+  const lastAutoPrinted = useRef<string | null>(null)
 
   const canUseWhatsApp = canShareInvoiceOnWhatsApp(business).allowed
 
@@ -161,15 +172,12 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
     .map((n) => formatIstDateAsIso(new Date(n.issue_date as string | Date)))
     .sort()[0] ?? null
 
-  // Handle auto-printing if query param set
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search)
-      if (params.get('print') === 'true') {
-        window.print()
-      }
-    }
-  }, [])
+    if (!isPrintReady || lastAutoPrinted.current === printTarget) return
+    if (new URLSearchParams(window.location.search).get('print') !== 'true') return
+    lastAutoPrinted.current = printTarget
+    window.print()
+  }, [isPrintReady, printTarget])
 
   const handleCopyNumber = async () => {
     if (invoice.invoice_number) {
@@ -470,7 +478,8 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground transition-all hover:bg-accent shadow-xs cursor-pointer shrink-0"
+                  disabled={!isPrintReady}
+                  className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground transition-all hover:bg-accent shadow-xs cursor-pointer shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
                   title="Print Invoice (System Dialog)"
                 >
                   <Printer className="size-[18px]" />
@@ -493,7 +502,7 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
                 fontFamily: 'inherit' 
               }}
             >
-              <InvoicePrintView 
+              <InvoicePrintViewClient
                 invoice={invoice} 
                 businessStateCode={businessStateCode} 
                 printSize={printSize}
@@ -773,23 +782,26 @@ export function InvoiceDetail({ invoice, payments = [], creditNotes = [], busine
 
       {/* Dynamic Print View rendered only for printing */}
       <div className="hidden print:block bg-white text-slate-900">
-        <InvoicePrintView 
-          invoice={invoice} 
-          businessStateCode={businessStateCode} 
+        <InvoicePrintViewClient
+          invoice={invoice}
+          businessStateCode={businessStateCode}
           printSize={printSize}
-                displayPrefs={displayPrefs}
-              />
+          displayPrefs={displayPrefs}
+          onReady={markPrintReady}
+        />
       </div>
 
-      <UpgradePromptModal
-        isOpen={showWhatsAppUpgradeModal}
-        onClose={() => setShowWhatsAppUpgradeModal(false)}
-        title="Unlock WhatsApp Invoicing"
-        featureName="WhatsApp Direct Share"
-        description="Upgrade to Essentials Pro (₹399/mo) to send formatted invoice summaries directly to your customer's WhatsApp."
-        recommendedPlan="essentials"
-        ctaText="Upgrade to Essentials Pro (₹399/mo)"
-      />
+      {showWhatsAppUpgradeModal && (
+        <UpgradePromptModal
+          isOpen={showWhatsAppUpgradeModal}
+          onClose={() => setShowWhatsAppUpgradeModal(false)}
+          title="Unlock WhatsApp Invoicing"
+          featureName="WhatsApp Direct Share"
+          description="Upgrade to Essentials Pro (₹399/mo) to send formatted invoice summaries directly to your customer's WhatsApp."
+          recommendedPlan="essentials"
+          ctaText="Upgrade to Essentials Pro (₹399/mo)"
+        />
+      )}
 
       <ConfirmDialog
         open={emailConfirmOpen}

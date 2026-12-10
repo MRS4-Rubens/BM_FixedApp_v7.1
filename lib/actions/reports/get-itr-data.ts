@@ -1,10 +1,8 @@
-'use server';
-
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
-import { db } from '@/lib/db/client';
+import { db, type DbTransaction } from '@/lib/db/client';
 import { businesses, invoices, invoiceLineItems, payments, creditNotes, creditNoteLineItems } from '@/lib/db/schema';
-import { eq, and, between, inArray, asc } from 'drizzle-orm';
+import { eq, and, between, asc, sql } from 'drizzle-orm';
 import { exportRangeSchema } from '@/lib/validations/export';
 import { computeNetBillPaise } from '@/lib/invoices/settlement';
 
@@ -61,107 +59,144 @@ export interface ItrExportData {
   };
 }
 
-export const getItrExportData = createAuthenticatedAction(exportRangeSchema, async (input, context) => {
-  const businessId = context.appUser.business_id;
-  if (!businessId) {
-    throw new ActionError('Your account is not linked to a business profile.', {
-      code: 'NO_BUSINESS_LINKED',
-    });
-  }
+interface ItrBusinessMeta {
+  readonly id: string;
+  readonly legal_name: string;
+  readonly trade_name: string | null;
+  readonly gstin: string | null;
+  readonly pan: string | null;
+}
 
-  // 1. Fetch business details
-  const [business] = await db
-    .select({
-      legal_name: businesses.legal_name,
-      trade_name: businesses.trade_name,
-      gstin: businesses.gstin,
-      pan: businesses.pan,
-    })
-    .from(businesses)
-    .where(eq(businesses.id, businessId));
+type ItrExportRangeInput = {
+  readonly startDate: string;
+  readonly endDate: string;
+  readonly label: string;
+};
 
-  if (!business) {
-    throw new ActionError('Business profile not found.', {
-      code: 'BUSINESS_NOT_FOUND',
-    });
-  }
-
-  // 2. Fetch all finalized invoices in the date window
-  const rawInvoices = await db
-    .select({
-      id: invoices.id,
-      invoice_number: invoices.invoice_number,
-      invoice_date: invoices.invoice_date,
-      customer_name: invoices.billing_name_snapshot,
-      customer_gstin: invoices.billing_gstin_snapshot,
-      subtotal_paise: invoices.subtotal_paise,
-      total_tax_paise: invoices.total_tax_paise,
-      grand_total_paise: invoices.grand_total_paise,
-      payment_status: invoices.payment_status
-    })
-    .from(invoices)
-    .where(
-      and(
-        eq(invoices.business_id, businessId),
-        eq(invoices.lifecycle_status, 'finalized'),
-        between(invoices.invoice_date, input.startDate, input.endDate)
+async function readItrRows(
+  tx: DbTransaction,
+  businessId: string,
+  input: ItrExportRangeInput,
+) {
+  return [
+    await tx
+      .select({
+        id: invoices.id,
+        invoice_number: invoices.invoice_number,
+        invoice_date: invoices.invoice_date,
+        customer_name: invoices.billing_name_snapshot,
+        customer_gstin: invoices.billing_gstin_snapshot,
+        subtotal_paise: invoices.subtotal_paise,
+        total_tax_paise: invoices.total_tax_paise,
+        grand_total_paise: invoices.grand_total_paise,
+        payment_status: invoices.payment_status,
+      })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+        ),
       )
-    )
-    .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number));
+      .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number)),
 
-  const invoiceIds = rawInvoices.map((inv) => inv.id);
-
-  // 3. Fetch line items for these invoices
-  const rawLineItems = invoiceIds.length > 0
-    ? await db
-        .select({
-          invoice_id: invoiceLineItems.invoice_id,
-          tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
-          taxable_value_paise: invoiceLineItems.taxable_value_paise,
-          line_total_paise: invoiceLineItems.line_total_paise,
-        })
-        .from(invoiceLineItems)
-        .where(inArray(invoiceLineItems.invoice_id, invoiceIds))
-    : [];
-
-  // 3b. Fetch active finalized credit notes & line items in the date window
-  const rawCreditNotes = await db
-    .select({
-      id: creditNotes.id,
-      original_invoice_id: creditNotes.original_invoice_id,
-      issue_date: creditNotes.issue_date,
-      subtotal_paise: creditNotes.subtotal_paise,
-      total_tax_paise: creditNotes.total_tax_paise,
-      grand_total_paise: creditNotes.grand_total_paise,
-    })
-    .from(creditNotes)
-    .where(
-      and(
-        eq(creditNotes.business_id, businessId),
-        eq(creditNotes.lifecycle_status, 'finalized'),
-        eq(creditNotes.status, 'active'),
-        between(creditNotes.issue_date, input.startDate, input.endDate)
+    await tx
+      .select({
+        invoice_id: invoiceLineItems.invoice_id,
+        tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
+        taxable_value_paise: sql<number>`coalesce(sum(${invoiceLineItems.taxable_value_paise}), 0)::bigint`,
+      })
+      .from(invoiceLineItems)
+      .innerJoin(invoices, eq(invoiceLineItems.invoice_id, invoices.id))
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+        ),
       )
-    );
+      .groupBy(invoiceLineItems.invoice_id, invoiceLineItems.tax_rate_percentage),
 
-  const cnIds = rawCreditNotes.map((cn) => cn.id);
+    await tx
+      .select({
+        id: creditNotes.id,
+        original_invoice_id: creditNotes.original_invoice_id,
+        issue_date: creditNotes.issue_date,
+        subtotal_paise: creditNotes.subtotal_paise,
+        total_tax_paise: creditNotes.total_tax_paise,
+        grand_total_paise: creditNotes.grand_total_paise,
+      })
+      .from(creditNotes)
+      .where(
+        and(
+          eq(creditNotes.business_id, businessId),
+          eq(creditNotes.lifecycle_status, 'finalized'),
+          eq(creditNotes.status, 'active'),
+          between(creditNotes.issue_date, input.startDate, input.endDate),
+        ),
+      ),
 
-  const rawCnLineItems = cnIds.length > 0
-    ? await db
-        .select({
-          credit_note_id: creditNoteLineItems.credit_note_id,
-          tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
-          taxable_value_paise: creditNoteLineItems.taxable_value_paise,
-        })
-        .from(creditNoteLineItems)
-        .where(inArray(creditNoteLineItems.credit_note_id, cnIds))
-    : [];
+    await tx
+      .select({
+        credit_note_id: creditNoteLineItems.credit_note_id,
+        tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
+        taxable_value_paise: sql<number>`coalesce(sum(${creditNoteLineItems.taxable_value_paise}), 0)::bigint`,
+      })
+      .from(creditNoteLineItems)
+      .innerJoin(creditNotes, eq(creditNoteLineItems.credit_note_id, creditNotes.id))
+      .where(
+        and(
+          eq(creditNotes.business_id, businessId),
+          eq(creditNotes.lifecycle_status, 'finalized'),
+          eq(creditNotes.status, 'active'),
+          between(creditNotes.issue_date, input.startDate, input.endDate),
+        ),
+      )
+      .groupBy(creditNoteLineItems.credit_note_id, creditNoteLineItems.tax_rate_percentage),
 
-  // Group line items by invoice_id and tax_rate_percentage
+    await tx
+      .select({
+        invoice_id: payments.invoice_id,
+        payment_method: payments.payment_method,
+        kind: payments.kind,
+        amount_paise: sql<number>`coalesce(sum(${payments.amount_paise}), 0)::bigint`,
+      })
+      .from(payments)
+      .innerJoin(invoices, eq(payments.invoice_id, invoices.id))
+      .where(
+        and(
+          eq(invoices.business_id, businessId),
+          eq(invoices.lifecycle_status, 'finalized'),
+          between(invoices.invoice_date, input.startDate, input.endDate),
+          eq(payments.status, 'active'),
+        ),
+      )
+      .groupBy(payments.invoice_id, payments.payment_method, payments.kind),
+  ] as const;
+}
+
+export async function buildItrExportData(
+  business: ItrBusinessMeta,
+  input: ItrExportRangeInput,
+): Promise<ItrExportData> {
+  // The listed documents and their grouped totals must use the same snapshot.
+  const [
+    rawInvoices,
+    groupedInvoiceRateRows,
+    rawCreditNotes,
+    groupedCnRateRows,
+    groupedPaymentRows,
+  ] = await db.transaction(
+    (tx) => readItrRows(tx, business.id, input),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
+
+  // Group SQL-aggregated rate buckets by invoice_id and tax_rate_percentage
   const invoiceRateMap = new Map<string, Record<number, number>>();
   const allEncounteredRates = new Set<number>([0, 5, 12, 18, 28]); // Standard Indian GST rates
 
-  for (const item of rawLineItems) {
+  for (const item of groupedInvoiceRateRows) {
     const rateNum = Number(item.tax_rate_percentage);
     allEncounteredRates.add(rateNum);
 
@@ -169,18 +204,18 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
       invoiceRateMap.set(item.invoice_id, {});
     }
     const currentRates = invoiceRateMap.get(item.invoice_id)!;
-    currentRates[rateNum] = (currentRates[rateNum] || 0) + item.taxable_value_paise;
+    currentRates[rateNum] = (currentRates[rateNum] || 0) + Number(item.taxable_value_paise);
   }
 
   const cnRateMap = new Map<string, Record<number, number>>();
-  for (const cnItem of rawCnLineItems) {
+  for (const cnItem of groupedCnRateRows) {
     const rateNum = Number(cnItem.tax_rate_percentage);
     allEncounteredRates.add(rateNum);
     if (!cnRateMap.has(cnItem.credit_note_id)) {
       cnRateMap.set(cnItem.credit_note_id, {});
     }
     const currentRates = cnRateMap.get(cnItem.credit_note_id)!;
-    currentRates[rateNum] = (currentRates[rateNum] || 0) + cnItem.taxable_value_paise;
+    currentRates[rateNum] = (currentRates[rateNum] || 0) + Number(cnItem.taxable_value_paise);
   }
 
   const invoiceCnMap = new Map<string, { subtotalPaise: number; taxPaise: number; grandTotalPaise: number; rates: Record<number, number> }>();
@@ -204,35 +239,18 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
   // Sort supported rates in ascending order
   const supportedRates = Array.from(allEncounteredRates).sort((a, b) => a - b);
 
-  // 4. Fetch payments linked to these invoices for Section 44AD digital vs cash split (only active payments)
-  const rawPayments = invoiceIds.length > 0
-    ? await db
-        .select({
-          invoice_id: payments.invoice_id,
-          amount_paise: payments.amount_paise,
-          payment_method: payments.payment_method,
-          kind: payments.kind,
-        })
-        .from(payments)
-        .where(
-          and(
-            inArray(payments.invoice_id, invoiceIds),
-            eq(payments.status, 'active')
-          )
-        )
-    : [];
-
   const invoicePaymentMap = new Map<string, { digitalPaise: number; cashPaise: number; totalPaidPaise: number }>();
   const digitalMethods = new Set(['upi', 'bank_transfer', 'cheque', 'card']);
 
-  for (const pay of rawPayments) {
+  for (const pay of groupedPaymentRows) {
     if (!invoicePaymentMap.has(pay.invoice_id)) {
       invoicePaymentMap.set(pay.invoice_id, { digitalPaise: 0, cashPaise: 0, totalPaidPaise: 0 });
     }
     const rec = invoicePaymentMap.get(pay.invoice_id)!;
     // A refund is money paid back: it reduces receipts of ITS OWN method (a cash refund reduces cash receipts,
     // which matters for the Section 44AD digital/cash split).
-    const signed = pay.kind === 'refund' ? -pay.amount_paise : pay.amount_paise;
+    const amt = Number(pay.amount_paise);
+    const signed = pay.kind === 'refund' ? -amt : amt;
     rec.totalPaidPaise += signed;
     if (digitalMethods.has(pay.payment_method)) {
       rec.digitalPaise += signed;
@@ -257,9 +275,9 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
     grossGrandTotalPaise += inv.grand_total_paise;
   }
 
-  for (const item of rawLineItems) {
+  for (const item of groupedInvoiceRateRows) {
     const rateNum = Number(item.tax_rate_percentage);
-    grossRateTotals[rateNum] = (grossRateTotals[rateNum] || 0) + item.taxable_value_paise;
+    grossRateTotals[rateNum] = (grossRateTotals[rateNum] || 0) + Number(item.taxable_value_paise);
   }
 
   let totalCnTaxablePaise = 0;
@@ -276,9 +294,9 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
     totalCnGrandTotalPaise += cn.grand_total_paise;
   }
 
-  for (const cnItem of rawCnLineItems) {
+  for (const cnItem of groupedCnRateRows) {
     const rateNum = Number(cnItem.tax_rate_percentage);
-    cnRateTotals[rateNum] = (cnRateTotals[rateNum] || 0) + cnItem.taxable_value_paise;
+    cnRateTotals[rateNum] = (cnRateTotals[rateNum] || 0) + Number(cnItem.taxable_value_paise);
   }
 
   // 1. Overall summary totals (net of ALL active finalized credit notes in period)
@@ -435,7 +453,7 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
     business: {
       legal_name: business.legal_name,
       trade_name: business.trade_name,
-      gstin: business.gstin,
+      gstin: business.gstin ?? '',
       pan: business.pan,
     },
     label: input.label,
@@ -459,4 +477,37 @@ export const getItrExportData = createAuthenticatedAction(exportRangeSchema, asy
       totalPresumptiveProfitPaise
     }
   };
+}
+
+const runGetItrExportData = createAuthenticatedAction(exportRangeSchema, async (input, context) => {
+  const businessId = context.appUser.business_id;
+  if (!businessId) {
+    throw new ActionError('Your account is not linked to a business profile.', {
+      code: 'NO_BUSINESS_LINKED',
+    });
+  }
+
+  const [business] = await db
+    .select({
+      id: businesses.id,
+      legal_name: businesses.legal_name,
+      trade_name: businesses.trade_name,
+      gstin: businesses.gstin,
+      pan: businesses.pan,
+    })
+    .from(businesses)
+    .where(eq(businesses.id, businessId));
+
+  if (!business) {
+    throw new ActionError('Business profile not found.', {
+      code: 'BUSINESS_NOT_FOUND',
+    });
+  }
+
+  return buildItrExportData(business, input);
 }, 'get-itr-data');
+
+export async function getItrExportData(input: unknown) {
+  'use server';
+  return runGetItrExportData(input);
+}

@@ -76,8 +76,14 @@ describe('DEBT-001: Type Safety, Lint Ratchet & Anti-Regression Guards', () => {
     const typesContent = fs.readFileSync(typesPath, 'utf8');
     expect(typesContent).toMatch(/export\s+(?:interface|type)\s+InvoiceLineItem\b/);
 
+    const printProps = fs.readFileSync(path.join(ROOT_DIR, 'components/app/invoices/invoice-print-props.ts'), 'utf8');
+    expect(printProps).toMatch(/lineItems:\s*InvoiceLineItem\[\]/);
+    for (const view of ['invoice-print-view.tsx', 'invoice-print-view-client.tsx']) {
+      const content = fs.readFileSync(path.join(ROOT_DIR, 'components/app/invoices', view), 'utf8');
+      expect(content).toMatch(/\bbuildInvoiceTemplateProps\(props\)/);
+    }
+
     const templateFiles = [
-      'components/app/invoices/invoice-print-view.tsx',
       'components/app/invoices/templates/template-1.tsx',
       'components/app/invoices/templates/template-2.tsx',
       'components/app/invoices/templates/template-3.tsx',

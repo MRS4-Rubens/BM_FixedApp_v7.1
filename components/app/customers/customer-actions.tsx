@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { deactivateCustomer } from '@/lib/actions/customers/deactivate-customer';
 import { reactivateCustomer } from '@/lib/actions/customers/reactivate-customer';
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import { useRouter } from 'next/navigation';
 import { Power, PowerOff, UserCheck, UserX } from 'lucide-react';
 import { useCanEdit } from '@/components/app/current-user-role';
@@ -37,6 +38,8 @@ export function CustomerActions({ customerId, isActive }: { customerId: string; 
       } else {
         setError(result.error.message || 'Action failed. Please try again.');
       }
+    } catch {
+      setError(SERVER_UNREACHABLE_MESSAGE);
     } finally {
       setLoading(false);
     }

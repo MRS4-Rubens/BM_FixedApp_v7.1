@@ -47,17 +47,18 @@ export const getCreditNoteFormData = createAuthenticatedAction(
       throw new ActionError(creditNoteDeadlineMessage(originalInvoice.invoice_date), { code: 'CREDIT_NOTE_PAST_DEADLINE' });
     }
 
-    // 2. Fetch business profile
-    const businessRows = await db.select().from(businesses).where(eq(businesses.id, businessId));
-    if (businessRows.length === 0) throw new ActionError('Business not found.', { code: 'NOT_FOUND' });
-    const business = businessRows[0];
-
+    // 2. Fetch business profile & credit context in parallel
     try {
-      const ctx = await loadCreditContext(db, {
-        businessId,
-        invoiceId: originalInvoice.id,
-        excludeCreditNoteId: input.creditNoteId,
-      });
+      const [businessRows, ctx] = await Promise.all([
+        db.select().from(businesses).where(eq(businesses.id, businessId)),
+        loadCreditContext(db, {
+          businessId,
+          invoiceId: originalInvoice.id,
+          excludeCreditNoteId: input.creditNoteId,
+        }),
+      ]);
+      if (businessRows.length === 0) throw new ActionError('Business not found.', { code: 'NOT_FOUND' });
+      const business = businessRows[0];
 
       const originalInvoiceData = {
         id: originalInvoice.id,
@@ -102,4 +103,5 @@ export const getCreditNoteFormData = createAuthenticatedAction(
     }
   },
   'get-credit-note-form-data',
+  { rateLimit: false },
 );

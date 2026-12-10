@@ -22,6 +22,32 @@ const MAX_AGE_DAYS = 3;
 /** The daily summary lists at most this many items; the rest are counted. */
 const DIGEST_MAX_ITEMS = 20;
 const CLAIM_BATCH = 500;
+const EMAIL_DISPATCH_CONCURRENCY = 5;
+
+async function mapWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIndex = 0;
+  let failure: { error: unknown } | undefined;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!failure && nextIndex < items.length) {
+        const index = nextIndex++;
+        try {
+          await worker(items[index]);
+        } catch (error: unknown) {
+          // Drain active dispatches before the caller reports failure.
+          failure ??= { error };
+        }
+      }
+    }),
+  );
+  if (failure) throw failure.error;
+}
 
 export interface OutgoingEmail {
   readonly to: string;
@@ -265,7 +291,7 @@ export async function deliverNotificationEmails(
   let sent = 0;
   let failed = 0;
   let emails = 0;
-  for (const group of groups.values()) {
+  await mapWithConcurrency([...groups.values()], EMAIL_DISPATCH_CONCURRENCY, async (group) => {
     const businessName = firmName.get(group.businessId) ?? 'your business';
     const shown = group.rows.slice(0, DIGEST_MAX_ITEMS);
     const items: NotificationEmailItem[] = shown.map((row) => ({
@@ -290,7 +316,7 @@ export async function deliverNotificationEmails(
         appUrl: `${appUrl}/dashboard`,
       }),
     };
-    if (!await beginDispatch(group.rows)) continue;
+    if (!await beginDispatch(group.rows)) return;
     const result = await send(email).catch((error: unknown) => {
       logError('notification-email', error, {});
       return 'uncertain' as const;
@@ -303,7 +329,7 @@ export async function deliverNotificationEmails(
     } else {
       failed += group.rows.length;
     }
-  }
+  });
 
   return { claimed: claimed.length, sent, skipped: skipped.length, failed, emails };
 }

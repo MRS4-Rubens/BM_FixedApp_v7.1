@@ -94,5 +94,5 @@ export const getTopCustomers = createAuthenticatedAction(getTopCustomersSchema, 
   netResults.sort((a, b) => b.total_revenue_paise - a.total_revenue_paise);
 
   return netResults.slice(0, input.limit);
-}, 'get-top-customers');
+}, 'get-top-customers', { rateLimit: false });
 

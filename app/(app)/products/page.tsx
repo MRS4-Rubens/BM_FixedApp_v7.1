@@ -25,14 +25,17 @@ export default async function ProductsPage({
   const rawParams = searchParams ? await searchParams : {};
   const params = parseProductListParams(rawParams);
 
-  const result = await listProducts({
-    q: params.q ?? undefined,
-    includeInactive: params.includeInactive,
-    kind: params.kind,
-    limit: params.size,
-    after: params.after,
-    before: params.before,
-  });
+  const [result, business] = await Promise.all([
+    listProducts({
+      q: params.q ?? undefined,
+      includeInactive: params.includeInactive,
+      kind: params.kind,
+      limit: params.size,
+      after: params.after,
+      before: params.before,
+    }),
+    getCurrentBusiness(),
+  ]);
 
   if (!result.success) {
     if (result.error.code === 'UNAUTHORIZED') {
@@ -58,7 +61,6 @@ export default async function ProductsPage({
       ? buildListHref('/products', { ...baseFilterParams, after: page.pageInfo.endCursor })
       : null;
 
-  const business = await getCurrentBusiness();
   const canImport = business ? getPlanEntitlements(business).canImportData : false;
 
   return (

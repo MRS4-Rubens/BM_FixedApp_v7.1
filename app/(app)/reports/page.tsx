@@ -73,10 +73,11 @@ export default async function ReportsPage(props: { searchParams: Promise<{ perio
     periodLabel = range.label
   }
 
-  const [salesDataRes, topCustomersRes, topProductsRes] = await Promise.all([
+  const [salesDataRes, topCustomersRes, topProductsRes, business] = await Promise.all([
     getSalesByPeriod({ startDate, endDate }),
     getTopCustomers({ startDate, endDate, limit: 3 }),
-    getTopProducts({ startDate, endDate, limit: 3 })
+    getTopProducts({ startDate, endDate, limit: 3 }),
+    getCurrentBusiness(),
   ])
   
   if (!salesDataRes.success || !topCustomersRes.success || !topProductsRes.success) {
@@ -87,7 +88,6 @@ export default async function ReportsPage(props: { searchParams: Promise<{ perio
   const topCustomers = topCustomersRes.data
   const topProducts = topProductsRes.data
 
-  const business = await getCurrentBusiness()
   let canExport = false
   if (business) {
     canExport = canExportStatutoryReport(business).allowed

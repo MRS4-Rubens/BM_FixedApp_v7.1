@@ -1,12 +1,17 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle, Copy, Download, ExternalLink, FileCheck2, FileText, Printer, Receipt, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CreditNotePrintView, CreditNotePrintViewProps } from './credit-note-print-view';
-import { VoidCreditNoteDialog } from './void-credit-note-dialog';
+
+const VoidCreditNoteDialog = dynamic(
+  () => import('./void-credit-note-dialog').then((m) => m.VoidCreditNoteDialog),
+  { ssr: false },
+);
 import { finalizeCreditNote } from '@/lib/actions/credit-notes/finalize-credit-note';
 import { deleteCreditNoteDraft } from '@/lib/actions/credit-notes/delete-credit-note-draft';
 import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
@@ -546,20 +551,22 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
         </div>
       </div>
 
-      <VoidCreditNoteDialog
-        isOpen={voidDialogOpen}
-        onClose={() => setVoidDialogOpen(false)}
-        creditNote={{
-          id: creditNote.id,
-          credit_note_number: creditNote.credit_note_number || '',
-          grand_total_paise: creditNote.grand_total_paise,
-          original_invoice_number: creditNote.originalInvoice.invoice_number,
-        }}
-        onSuccess={() => {
-          setVoidDialogOpen(false);
-          router.refresh();
-        }}
-      />
+      {voidDialogOpen && (
+        <VoidCreditNoteDialog
+          isOpen={voidDialogOpen}
+          onClose={() => setVoidDialogOpen(false)}
+          creditNote={{
+            id: creditNote.id,
+            credit_note_number: creditNote.credit_note_number || '',
+            grand_total_paise: creditNote.grand_total_paise,
+            original_invoice_number: creditNote.originalInvoice.invoice_number,
+          }}
+          onSuccess={() => {
+            setVoidDialogOpen(false);
+            router.refresh();
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={finalizeConfirmOpen}

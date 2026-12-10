@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { resendTeamInvite } from '@/lib/actions/team/resend-team-invite';
 import { revokeTeamInvite } from '@/lib/actions/team/revoke-team-invite';
+import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import { roleLabel } from '@/components/app/current-user-role';
 import type { TeamInvite, InviteLinkResult } from './types';
 import { SettingsSectionBadge } from '../settings-section-badge';
@@ -23,7 +24,9 @@ export function PendingInvites({
   onInviteRevoked,
 }: PendingInvitesProps) {
   const [inviteToRevoke, setInviteToRevoke] = useState<TeamInvite | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [isTransitionPending, startTransition] = useTransition();
+  const [isRevoking, setIsRevoking] = useState(false);
+  const isPending = isTransitionPending || isRevoking;
   const [activeInviteId, setActiveInviteId] = useState<string | null>(null);
   const [cooldownMessage, setCooldownMessage] = useState<{ id: string; text: string } | null>(null);
 
@@ -43,15 +46,22 @@ export function PendingInvites({
 
   const handleConfirmRevoke = async () => {
     if (!inviteToRevoke) return;
-    startTransition(async () => {
-      const result = await revokeTeamInvite({ invitation_id: inviteToRevoke.id });
+    const inviteId = inviteToRevoke.id;
+    setCooldownMessage(null);
+    setIsRevoking(true);
+    try {
+      const result = await revokeTeamInvite({ invitation_id: inviteId });
       if (result.success) {
         setInviteToRevoke(null);
         onInviteRevoked();
       } else {
-        setCooldownMessage({ id: inviteToRevoke.id, text: result.error.message });
+        setCooldownMessage({ id: inviteId, text: result.error.message });
       }
-    });
+    } catch {
+      setCooldownMessage({ id: inviteId, text: SERVER_UNREACHABLE_MESSAGE });
+    } finally {
+      setIsRevoking(false);
+    }
   };
 
   return (

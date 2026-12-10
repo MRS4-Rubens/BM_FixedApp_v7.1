@@ -15,12 +15,13 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default async function AdminPage() {
-  // 1. Trigger Server Actions in parallel
-  const [statsRes, pendingRes, businessesRes, usersRes] = await Promise.all([
+  // 1. Trigger Server Actions and payee config in parallel
+  const [statsRes, pendingRes, businessesRes, usersRes, payee] = await Promise.all([
     getAdminDashboardStats({}),
     getPendingRequests({}),
     getAllBusinesses({}),
     getAllUsers({}),
+    getAuthoritativePayeeConfig(),
   ]);
 
   // 2. Error handling if any action fails
@@ -61,7 +62,6 @@ export default async function AdminPage() {
   }));
 
   // 5. Resolve payee details. FAIL CLOSED: never fabricate values; the console shows a notice instead.
-  const payee = await getAuthoritativePayeeConfig();
   const upiConfig = payee.status === 'configured' ? payee.config : null;
   const payeeConfigIssue =
     payee.status === 'unavailable' ? describePayeeProblems(payee.problems) : null;

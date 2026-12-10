@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { creditNotes, invoices, payments } from '@/lib/db/schema';
+import { invoices } from '@/lib/db/schema';
 import type { DbTransaction } from '@/lib/db/client';
 import { ActionError } from '@/lib/actions/_shared/errors';
 import {
@@ -25,6 +25,8 @@ export interface InvoiceBalance {
   readonly remainingPaise: number;
   /** Owed back TO the customer. */
   readonly refundDuePaise: number;
+  /** Earliest active finalized credit note issue date (YYYY-MM-DD), if any. */
+  readonly firstCreditDate?: string | null;
 }
 
 function toSafePaise(value: unknown): number {
@@ -43,36 +45,40 @@ export type LockedInvoice = {
 
 /** PRECONDITION: the caller holds the invoice row lock (lockFinalizedInvoice) so these sums cannot change concurrently. */
 export async function loadInvoiceBalance(tx: DbTransaction, invoice: LockedInvoice): Promise<InvoiceBalance> {
-  const [paid] = await tx
-    .select({
-      received: sql<string | number>`coalesce(sum(${payments.amount_paise}) filter (where ${payments.kind} = 'payment'), 0)`,
-      refunded: sql<string | number>`coalesce(sum(${payments.amount_paise}) filter (where ${payments.kind} = 'refund'), 0)`,
-    })
-    .from(payments)
-    .where(
-      and(
-        eq(payments.invoice_id, invoice.id),
-        eq(payments.business_id, invoice.business_id),
-        eq(payments.status, 'active'),
-      ),
-    );
+  const { id: invoiceId, business_id: businessId } = invoice;
+  const result = await tx.execute<{
+    received: string | number;
+    refunded: string | number;
+    credited: string | number;
+    first_credit_date: string | null;
+  }>(sql`
+    SELECT p.received, p.refunded, cn.credited, cn.first_credit_date
+    FROM (
+      SELECT
+        coalesce(sum(amount_paise) filter (where kind = 'payment'), 0) AS received,
+        coalesce(sum(amount_paise) filter (where kind = 'refund'), 0) AS refunded
+      FROM payments
+      WHERE invoice_id = ${invoiceId}::uuid
+        AND business_id = ${businessId}::uuid
+        AND status = 'active'
+    ) p
+    CROSS JOIN (
+      SELECT
+        coalesce(sum(grand_total_paise), 0) AS credited,
+        to_char(min(issue_date), 'YYYY-MM-DD') AS first_credit_date
+      FROM credit_notes
+      WHERE original_invoice_id = ${invoiceId}::uuid
+        AND business_id = ${businessId}::uuid
+        AND lifecycle_status = 'finalized'
+        AND status = 'active'
+    ) cn
+  `);
 
-  const [credited] = await tx
-    .select({ total: sql<string | number>`coalesce(sum(${creditNotes.grand_total_paise}), 0)` })
-    .from(creditNotes)
-    .where(
-      and(
-        eq(creditNotes.original_invoice_id, invoice.id),
-        eq(creditNotes.business_id, invoice.business_id),
-        eq(creditNotes.lifecycle_status, 'finalized'),
-        eq(creditNotes.status, 'active'),
-      ),
-    );
-
-  const receivedPaise = toSafePaise(paid?.received);
-  const refundedPaise = toSafePaise(paid?.refunded);
+  const row = result.rows[0];
+  const receivedPaise = toSafePaise(row?.received);
+  const refundedPaise = toSafePaise(row?.refunded);
   const activePaidPaise = receivedPaise - refundedPaise;
-  const totalCreditedPaise = toSafePaise(credited?.total);
+  const totalCreditedPaise = toSafePaise(row?.credited);
   const netBillPaise = computeNetBillPaise(invoice.grand_total_paise, totalCreditedPaise);
   return {
     netBillPaise,
@@ -82,6 +88,29 @@ export async function loadInvoiceBalance(tx: DbTransaction, invoice: LockedInvoi
     activePaidPaise,
     remainingPaise: Math.max(0, netBillPaise - activePaidPaise),
     refundDuePaise: computeRefundDuePaise(netBillPaise, activePaidPaise),
+    firstCreditDate: row?.first_credit_date ?? null,
+  };
+}
+
+/** Computes the post-insert InvoiceBalance in memory while holding the invoice row lock. */
+export function applyPaymentDeltaToBalance(
+  balance: InvoiceBalance,
+  delta: { readonly kind: 'payment' | 'refund'; readonly amountPaise: number },
+): InvoiceBalance {
+  const receivedPaise =
+    delta.kind === 'payment' ? balance.receivedPaise + delta.amountPaise : balance.receivedPaise;
+  const refundedPaise =
+    delta.kind === 'refund' ? balance.refundedPaise + delta.amountPaise : balance.refundedPaise;
+  const activePaidPaise = receivedPaise - refundedPaise;
+  return {
+    netBillPaise: balance.netBillPaise,
+    totalCreditedPaise: balance.totalCreditedPaise,
+    receivedPaise,
+    refundedPaise,
+    activePaidPaise,
+    remainingPaise: Math.max(0, balance.netBillPaise - activePaidPaise),
+    refundDuePaise: computeRefundDuePaise(balance.netBillPaise, activePaidPaise),
+    firstCreditDate: balance.firstCreditDate ?? null,
   };
 }
 
@@ -97,9 +126,9 @@ const REFUND_NOT_COVERED_MESSAGE =
 export async function recomputePaymentStatus(
   tx: DbTransaction,
   invoice: LockedInvoice,
-  options: { readonly refundNotCoveredMessage?: string } = {},
+  options: { readonly refundNotCoveredMessage?: string; readonly precomputedBalance?: InvoiceBalance } = {},
 ): Promise<InvoiceBalance & { readonly status: PaymentStatus }> {
-  const balance = await loadInvoiceBalance(tx, invoice);
+  const balance = options.precomputedBalance ?? await loadInvoiceBalance(tx, invoice);
   if (refundsExceedOverpayment(balance.netBillPaise, balance.receivedPaise, balance.refundedPaise)) {
     throw new ActionError(options.refundNotCoveredMessage ?? REFUND_NOT_COVERED_MESSAGE, { code: 'REFUND_NOT_COVERED' });
   }

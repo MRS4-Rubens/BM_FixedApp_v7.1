@@ -49,14 +49,16 @@ export default async function CheckoutPage({
     redirect('/settings');
   }
 
-  // 2. Fetch business profile
-  const business = await getCurrentBusiness();
+  // 2. Fetch business profile and payee details in parallel
+  const [business, payee] = await Promise.all([
+    getCurrentBusiness(),
+    getAuthoritativePayeeConfig(),
+  ]);
   if (!business) {
     redirect('/settings');
   }
 
   // 3. Resolve payee details. FAIL CLOSED: never show customers placeholder or partial payment details.
-  const payee = await getAuthoritativePayeeConfig();
   if (payee.status === 'unavailable') {
     logWarn(
       'checkout:payee-config',
@@ -74,38 +76,37 @@ export default async function CheckoutPage({
   const plans = PURCHASABLE_PLAN_IDS;
   const cycles = ['monthly', 'yearly'] as const;
 
-  const paymentEntries = await Promise.all(
-    plans.flatMap((plan) =>
-      cycles.map(async (cycle) => {
-        const amountPaise =
-          cycle === 'monthly' ? PLAN_PRICING[plan].monthlyPaise : PLAN_PRICING[plan].yearlyPaise;
-        const note = `BM Sub ${PLAN_DISPLAY_NAMES[plan]} ${cycle}`;
-        const uri = buildUpiPaymentUri({
-          payeeVpa: payee.config.upiId,
-          payeeName: payee.config.upiName,
-          amountPaise,
-          note,
-        });
-        const qrDataUrl = await buildUpiQrDataUrl(uri);
-        const key = `${plan}:${cycle}` as const;
-        return [key, { amountPaise, uri, qrDataUrl }] as const;
-      })
-    )
+  const paymentEntryPromises = plans.flatMap((plan) =>
+    cycles.map(async (cycle) => {
+      const amountPaise =
+        cycle === 'monthly' ? PLAN_PRICING[plan].monthlyPaise : PLAN_PRICING[plan].yearlyPaise;
+      const note = `BM Sub ${PLAN_DISPLAY_NAMES[plan]} ${cycle}`;
+      const uri = buildUpiPaymentUri({
+        payeeVpa: payee.config.upiId,
+        payeeName: payee.config.upiName,
+        amountPaise,
+        note,
+      });
+      const qrDataUrl = await buildUpiQrDataUrl(uri);
+      const key = `${plan}:${cycle}` as const;
+      return [key, { amountPaise, uri, qrDataUrl }] as const;
+    })
   );
+  const [paymentEntries, pendingRequests] = await Promise.all([
+    Promise.all(paymentEntryPromises),
+    db
+      .select()
+      .from(subscriptionRequests)
+      .where(
+        and(
+          eq(subscriptionRequests.business_id, user.business_id),
+          eq(subscriptionRequests.status, 'pending')
+        )
+      )
+      .limit(1),
+  ]);
 
   const upiPayments = Object.fromEntries(paymentEntries) as UpiPaymentsMap;
-
-  // 4. Fetch any existing pending claim requests
-  const pendingRequests = await db
-    .select()
-    .from(subscriptionRequests)
-    .where(
-      and(
-        eq(subscriptionRequests.business_id, user.business_id),
-        eq(subscriptionRequests.status, 'pending')
-      )
-    )
-    .limit(1);
 
   const pending = pendingRequests.length > 0
     ? {

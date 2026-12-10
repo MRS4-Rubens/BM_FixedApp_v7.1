@@ -363,4 +363,4 @@ export const getSalesByPeriod = createAuthenticatedAction(getSalesByPeriodSchema
   }
 
   return monthlyData;
-}, 'get-sales-by-period');
+}, 'get-sales-by-period', { rateLimit: false });

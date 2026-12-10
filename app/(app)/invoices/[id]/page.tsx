@@ -4,8 +4,8 @@ import { InvoiceDetail } from '@/components/app/invoices/invoice-detail';
 import { DraftReadOnlyNotice } from '@/components/app/invoices/draft-read-only-notice';
 import { canEditBusinessData } from '@/lib/auth/rbac';
 import { db } from '@/lib/db/client';
-import { customers, taxRates, financialYears } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { taxRates, financialYears } from '@/lib/db/schema';
+import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { getCurrentAppUser } from '@/lib/auth/session';
 import { getCurrentBusiness } from '@/lib/auth/current-business';
@@ -54,34 +54,27 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       );
     }
 
-    let initialCustomer: CustomerOption | null = null;
-    if (invoice.customer_id) {
-      const [cRow] = await db
-        .select({
-          id: customers.id,
-          name: customers.name,
-          gstin: customers.gstin,
-          state_code: customers.state_code,
-          address_line1: customers.address_line1,
-          address_line2: customers.address_line2,
-          city: customers.city,
-          pincode: customers.pincode,
-          phone: customers.phone,
-        })
-        .from(customers)
-        .where(
-          and(
-            eq(customers.id, invoice.customer_id),
-            eq(customers.business_id, appUser.business_id),
-          ),
-        )
-        .limit(1);
-      if (cRow) {
-        initialCustomer = cRow;
-      }
-    }
-    const allTaxRates = await db.select().from(taxRates).where(eq(taxRates.is_active, true));
-    const activeFys = await db.select().from(financialYears).where(eq(financialYears.business_id, appUser.business_id));
+    const initialCustomer: CustomerOption | null = invoice.customer
+      ? {
+          id: invoice.customer.id,
+          name: invoice.customer.name,
+          gstin: invoice.customer.gstin,
+          state_code: invoice.customer.state_code,
+          address_line1: invoice.customer.address_line1,
+          address_line2: invoice.customer.address_line2,
+          city: invoice.customer.city,
+          pincode: invoice.customer.pincode,
+          phone: invoice.customer.phone,
+        }
+      : null;
+
+    const [allTaxRates, activeFys, signatureDataUri] = await Promise.all([
+      db.select().from(taxRates).where(eq(taxRates.is_active, true)),
+      db.select().from(financialYears).where(eq(financialYears.business_id, appUser.business_id)),
+      business.signature_storage_key
+        ? loadSignatureDataUri(business.signature_storage_key).catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
     // Convert line items to Draft Input Format
     const initialData: InvoiceFormInitialData = {
@@ -107,15 +100,6 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         tax_rate_id: allTaxRates.find(tr => Number(tr.rate_percentage) === Number(li.tax_rate_percentage))?.id || allTaxRates[0]?.id || ''
       }))
     };
-
-    let signatureDataUri: string | null = null;
-    if (business.signature_storage_key) {
-      try {
-        signatureDataUri = await loadSignatureDataUri(business.signature_storage_key);
-      } catch {
-        signatureDataUri = null;
-      }
-    }
 
     return (
       <InvoiceForm
@@ -147,18 +131,17 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   let creditNotesList: readonly CreditNoteListItem[] = [];
   // BUG-04: a failed load is NOT "no payments" — the detail view hides the balance and the payment form and says so.
   let historyLoadFailed = false;
-  if (invoice?.lifecycle_status === 'finalized') {
-    const [pResult, cnResult] = await Promise.all([
-      listPayments({ invoice_id: id }),
-      listCreditNotes({ invoice_id: id })
-    ]);
-    if (pResult.success) payments = pResult.data;
-    if (cnResult.success) creditNotesList = cnResult.data.items;
-    historyLoadFailed = !pResult.success || !cnResult.success;
-  }
-
   const displayPrefs = resolveFinalizedDisplayPrefs(invoice?.display_prefs_snapshot);
-  const signatureDataUri = seller.signatureStorageKey ? await loadSignatureDataUri(seller.signatureStorageKey) : null;
+  const [pResult, cnResult, signatureDataUri] = await Promise.all([
+    invoice?.lifecycle_status === 'finalized' ? listPayments({ invoice_id: id }) : Promise.resolve(null),
+    invoice?.lifecycle_status === 'finalized' ? listCreditNotes({ invoice_id: id }) : Promise.resolve(null),
+    seller.signatureStorageKey ? loadSignatureDataUri(seller.signatureStorageKey) : Promise.resolve(null),
+  ]);
+  if (pResult?.success) payments = pResult.data;
+  if (cnResult?.success) creditNotesList = cnResult.data.items;
+  historyLoadFailed = Boolean(
+    invoice?.lifecycle_status === 'finalized' && (!pResult?.success || !cnResult?.success)
+  );
 
   return (
     <InvoiceDetail 

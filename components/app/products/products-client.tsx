@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PackageOpen, Plus, Search, Upload } from 'lucide-react';
@@ -13,7 +14,11 @@ import type { Page } from '@/lib/pagination/keyset';
 import { buildListHref } from '@/lib/pagination/url';
 import { cn } from '@/lib/utils';
 import { useCanEdit } from '@/components/app/current-user-role';
-import { BulkImportDialog } from '@/components/app/import/bulk-import-dialog';
+
+const BulkImportDialog = dynamic(
+  () => import('@/components/app/import/bulk-import-dialog').then((m) => m.BulkImportDialog),
+  { ssr: false },
+);
 
 const tabs = ['All', 'Products', 'Services'] as const;
 type Tab = (typeof tabs)[number];
@@ -302,12 +307,14 @@ export function ProductsClient({
         )}
       </div>
 
-      <BulkImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        kind="products"
-        canImport={canImport}
-      />
+      {importOpen && (
+        <BulkImportDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          kind="products"
+          canImport={canImport}
+        />
+      )}
     </div>
   );
 }

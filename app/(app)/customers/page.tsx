@@ -27,13 +27,16 @@ export default async function CustomersPage({
   const rawParams = searchParams ? await searchParams : {};
   const params = parseCustomerListParams(rawParams);
 
-  const result = await listCustomers({
-    q: params.q ?? undefined,
-    includeInactive: params.includeInactive,
-    limit: params.size,
-    after: params.after,
-    before: params.before,
-  });
+  const [result, business] = await Promise.all([
+    listCustomers({
+      q: params.q ?? undefined,
+      includeInactive: params.includeInactive,
+      limit: params.size,
+      after: params.after,
+      before: params.before,
+    }),
+    getCurrentBusiness(),
+  ]);
 
   if (!result.success) {
     if (result.error.code === 'UNAUTHORIZED') {
@@ -58,7 +61,6 @@ export default async function CustomersPage({
       ? buildListHref('/customers', { ...baseFilterParams, after: page.pageInfo.endCursor })
       : null;
 
-  const business = await getCurrentBusiness();
   const canImport = business ? getPlanEntitlements(business).canImportData : false;
 
   return (

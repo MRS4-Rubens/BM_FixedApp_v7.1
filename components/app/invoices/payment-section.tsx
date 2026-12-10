@@ -1,11 +1,17 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { recordPaymentSchema, RecordPaymentInput, VOID_PAYMENT_REASONS } from '@/lib/validations/payment';
 import { recordPayment } from '@/lib/actions/payments/record-payment';
-import { VoidPaymentDialog, VoidablePayment } from './void-payment-dialog';
+import type { VoidablePayment } from './void-payment-dialog';
+
+const VoidPaymentDialog = dynamic(
+  () => import('./void-payment-dialog').then((m) => m.VoidPaymentDialog),
+  { ssr: false },
+);
 import { Button } from '@/components/ui/button';
 import { formatPaiseAsInr, paiseToRupees } from '@/lib/money';
 import {
@@ -686,13 +692,15 @@ export function PaymentSection({ invoice, payments, totalCreditedPaise = 0, refu
       </div>
 
       {/* Audited Void Payment Dialog */}
-      <VoidPaymentDialog
-        key={paymentToVoid?.id ?? 'none'}
-        isOpen={voidDialogOpen}
-        onClose={() => setVoidDialogOpen(false)}
-        payment={paymentToVoid}
-        invoiceNumber={invoice.invoice_number || 'Invoice'}
-      />
+      {voidDialogOpen && (
+        <VoidPaymentDialog
+          key={paymentToVoid?.id ?? 'none'}
+          isOpen={voidDialogOpen}
+          onClose={() => setVoidDialogOpen(false)}
+          payment={paymentToVoid}
+          invoiceNumber={invoice.invoice_number || 'Invoice'}
+        />
+      )}
     </div>
   );
 }
