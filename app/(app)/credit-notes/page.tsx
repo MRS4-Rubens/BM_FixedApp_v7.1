@@ -89,13 +89,13 @@ export default async function CreditNotesListPage({
                 {rows.map((cn) => (
                   <tr key={cn.id} className="hover:bg-muted/10 transition-colors">
                     <td className="px-4 py-3 font-medium text-primary">
-                      <Link href={`/credit-notes/${cn.id}`} className="hover:underline font-mono font-bold">
+                      <Link href={`/credit-notes/${cn.id}`} prefetch={false} className="hover:underline font-mono font-bold">
                         {cn.credit_note_number}
                       </Link>
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{cn.issue_date || '—'}</td>
                     <td className="px-4 py-3 font-mono text-muted-foreground">
-                      <Link href={`/invoices/${cn.original_invoice_id}`} className="hover:underline">
+                      <Link href={`/invoices/${cn.original_invoice_id}`} prefetch={false} className="hover:underline">
                         {cn.original_invoice_number || '—'}
                       </Link>
                     </td>
@@ -119,7 +119,7 @@ export default async function CreditNotesListPage({
                 className="bg-card rounded-xl border border-border/80 p-3.5 shadow-2xs space-y-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Link href={`/credit-notes/${cn.id}`}>
+                  <Link href={`/credit-notes/${cn.id}`} prefetch={false}>
                     <span className="inline-flex items-center rounded-md bg-red-100/70 text-red-700 px-2 py-0.5 font-mono text-[13.5px] font-bold tracking-wide ring-1 ring-red-200">
                       {cn.credit_note_number}
                     </span>
@@ -136,7 +136,7 @@ export default async function CreditNotesListPage({
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                       <span className="text-muted-foreground">Against:</span>
-                      <Link href={`/invoices/${cn.original_invoice_id}`} className="font-mono font-bold text-primary hover:underline truncate">
+                      <Link href={`/invoices/${cn.original_invoice_id}`} prefetch={false} className="font-mono font-bold text-primary hover:underline truncate">
                         {cn.original_invoice_number || '—'}
                       </Link>
                     </div>
@@ -158,6 +158,7 @@ export default async function CreditNotesListPage({
                   </span>
                   <Link
                     href={`/credit-notes/${cn.id}`}
+                    prefetch={false}
                     className="inline-flex items-center gap-1 py-1 px-3 rounded-lg border border-border bg-background text-foreground text-xs font-bold shadow-2xs hover:bg-accent transition-colors"
                   >
                     View Details

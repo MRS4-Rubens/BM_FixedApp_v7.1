@@ -391,7 +391,7 @@ export function InvoicesClient({
                                       DRAFT
                                     </span>
                                   ) : (
-                                    <Link href={`/invoices/${inv.id}`}>
+                                    <Link href={`/invoices/${inv.id}`} prefetch={false}>
                                       <span className="inline-flex items-center rounded-md bg-indigo-100/70 px-2 py-[1px] font-mono text-[15px] font-bold tracking-wide text-indigo-700 ring-1 ring-indigo-200 transition-all duration-200 hover:bg-indigo-200/70">
                                         {inv.invoice_number}
                                       </span>
@@ -450,6 +450,7 @@ export function InvoicesClient({
                                       <>
                                         <Link
                                           href={`/invoices/${inv.id}`}
+                                          prefetch={false}
                                           title="Edit Draft"
                                           className="flex size-7.5 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-all hover:bg-accent hover:text-foreground shadow-sm"
                                         >
@@ -460,6 +461,7 @@ export function InvoicesClient({
                                     ) : (
                                       <Link
                                         href={`/invoices/${inv.id}`}
+                                        prefetch={false}
                                         title="View Draft"
                                         className="flex size-7.5 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-all hover:bg-accent hover:text-foreground shadow-sm"
                                       >
@@ -470,6 +472,7 @@ export function InvoicesClient({
                                     <>
                                       <Link
                                         href={`/invoices/${inv.id}`}
+                                        prefetch={false}
                                         title="View Invoice"
                                         className="flex size-7.5 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-all hover:bg-accent hover:text-foreground shadow-sm"
                                       >
@@ -488,6 +491,7 @@ export function InvoicesClient({
                                       </button>
                                       <Link
                                         href={`/invoices/${inv.id}?print=true`}
+                                        prefetch={false}
                                         title="Print Invoice"
                                         className="flex size-7.5 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-all hover:bg-accent hover:text-foreground shadow-sm"
                                       >
@@ -524,7 +528,7 @@ export function InvoicesClient({
                               DRAFT
                             </span>
                           ) : (
-                            <Link href={`/invoices/${inv.id}`}>
+                            <Link href={`/invoices/${inv.id}`} prefetch={false}>
                               <span className="inline-flex items-center rounded-md bg-indigo-100/70 px-2 py-0.5 font-mono text-[14px] font-bold tracking-wide text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-200/70">
                                 {inv.invoice_number}
                               </span>
@@ -586,6 +590,7 @@ export function InvoicesClient({
                               <>
                                 <Link
                                   href={`/invoices/${inv.id}`}
+                                  prefetch={false}
                                   className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-border bg-background text-foreground text-xs font-bold shadow-2xs hover:bg-accent transition-colors"
                                 >
                                   <Pencil className="size-3.5 text-muted-foreground" />
@@ -596,6 +601,7 @@ export function InvoicesClient({
                             ) : (
                               <Link
                                 href={`/invoices/${inv.id}`}
+                                prefetch={false}
                                 className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-border bg-background text-foreground text-xs font-bold shadow-2xs hover:bg-accent transition-colors"
                               >
                                 <Eye className="size-3.5 text-muted-foreground" />
@@ -606,6 +612,7 @@ export function InvoicesClient({
                             <>
                               <Link
                                 href={`/invoices/${inv.id}`}
+                                prefetch={false}
                                 className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-border bg-background text-foreground text-xs font-bold shadow-2xs hover:bg-accent transition-colors"
                               >
                                 <Eye className="size-3.5 text-muted-foreground" />
@@ -625,6 +632,7 @@ export function InvoicesClient({
                               </button>
                               <Link
                                 href={`/invoices/${inv.id}?print=true`}
+                                prefetch={false}
                                 className="flex items-center justify-center size-8 rounded-lg border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-accent shadow-2xs transition-colors"
                                 title="Print Invoice"
                               >
@@ -686,7 +694,7 @@ export function InvoicesClient({
                           return (
                             <tr key={note.id} className={cn("border-b border-border last:border-0 transition-colors", isVoided ? "bg-muted/30 opacity-75 hover:opacity-90" : "hover:bg-muted/10")}>
                               <td className="px-3.5 py-[3px]">
-                                <Link href={`/credit-notes/${note.id}`}>
+                                <Link href={`/credit-notes/${note.id}`} prefetch={false}>
                                   <span className={cn(
                                     "inline-flex items-center rounded-md px-2 py-[1px] font-mono text-[14px] font-bold tracking-wide transition-all duration-200",
                                     isVoided
@@ -701,7 +709,7 @@ export function InvoicesClient({
                                 {formatDate(note.issue_date || note.created_at)}
                               </td>
                               <td className="px-3.5 py-1">
-                                <Link href={`/invoices/${note.original_invoice_id}`} className="font-mono text-[13px] font-bold text-primary hover:underline">
+                                <Link href={`/invoices/${note.original_invoice_id}`} prefetch={false} className="font-mono text-[13px] font-bold text-primary hover:underline">
                                   {note.original_invoice_number}
                                 </Link>
                               </td>
@@ -740,6 +748,7 @@ export function InvoicesClient({
                                 <div className="flex items-center justify-center gap-1">
                                   <Link
                                     href={`/credit-notes/${note.id}`}
+                                    prefetch={false}
                                     title="View Credit Note"
                                     className="flex size-7.5 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground transition-all hover:bg-accent hover:text-foreground shadow-sm"
                                   >
@@ -784,7 +793,7 @@ export function InvoicesClient({
                       >
                         {/* Top Row: CN # + Status Pill */}
                         <div className="flex items-center justify-between gap-2">
-                          <Link href={`/credit-notes/${note.id}`}>
+                          <Link href={`/credit-notes/${note.id}`} prefetch={false}>
                             <span className={cn(
                               "inline-flex items-center rounded-md px-2 py-0.5 font-mono text-[13.5px] font-bold tracking-wide transition-all",
                               isVoided
@@ -815,7 +824,7 @@ export function InvoicesClient({
                             </p>
                             <div className="flex items-center gap-1.5 mt-0.5 text-xs">
                               <span className="text-muted-foreground">Against:</span>
-                              <Link href={`/invoices/${note.original_invoice_id}`} className="font-mono font-bold text-primary hover:underline truncate">
+                              <Link href={`/invoices/${note.original_invoice_id}`} prefetch={false} className="font-mono font-bold text-primary hover:underline truncate">
                                 {note.original_invoice_number}
                               </Link>
                             </div>
@@ -845,6 +854,7 @@ export function InvoicesClient({
                           <div className="flex items-center gap-1.5">
                             <Link
                               href={`/credit-notes/${note.id}`}
+                              prefetch={false}
                               className="flex items-center gap-1 py-1.5 px-3 rounded-lg border border-border bg-background text-foreground text-xs font-bold shadow-2xs hover:bg-accent transition-colors"
                             >
                               <Eye className="size-3.5 text-muted-foreground" />
