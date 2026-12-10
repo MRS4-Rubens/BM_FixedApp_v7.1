@@ -72,8 +72,12 @@ function cellAt(row: SheetRow, colIndex: number | undefined): string {
   return colIndex === undefined ? '' : (row.cells[colIndex] ?? '');
 }
 
-const SQL_NORM_NAME_CUSTOMERS = sql`lower(regexp_replace(btrim(${customers.name}), '\\s+', ' ', 'g'))`;
-const SQL_NORM_NAME_PRODUCTS = sql`lower(regexp_replace(btrim(${products.name}), '\\s+', ' ', 'g'))`;
+function matchImportNames(column: typeof customers.name | typeof products.name, names: string[]) {
+  // For printable ASCII, C-locale folding matches the JavaScript name key.
+  // Keep other names for the existing JavaScript comparison, which handles Unicode and whitespace.
+  const normalized = sql`lower(regexp_replace(btrim(${column}) collate "C", ' +', ' ', 'g'))`;
+  return or(inArray(normalized, names), sql`${column} collate "C" ~ '[^ -~]'`);
+}
 
 export async function checkAgainstAccount(
   executor: Executor,
@@ -99,9 +103,9 @@ export async function checkAgainstAccount(
     const candidateGstins = Array.from(candidateGstinsSet);
     const candidateNames = Array.from(candidateNamesSet);
     const matchFilters = [
-      ...(candidateGstins.length > 0 ? [inArray(sql`upper(${customers.gstin})`, candidateGstins)] : []),
+      ...(candidateGstins.length > 0 ? [inArray(sql`upper(${customers.gstin} collate "C")`, candidateGstins)] : []),
       ...(candidateNames.length > 0
-        ? [and(isNull(customers.gstin), inArray(SQL_NORM_NAME_CUSTOMERS, candidateNames))]
+        ? [and(or(isNull(customers.gstin), eq(customers.gstin, '')), matchImportNames(customers.name, candidateNames))]
         : []),
     ];
 
@@ -137,7 +141,7 @@ export async function checkAgainstAccount(
       : executor
           .select({ name: products.name })
           .from(products)
-          .where(and(eq(products.business_id, businessId), inArray(SQL_NORM_NAME_PRODUCTS, candidateProductNames))),
+          .where(and(eq(products.business_id, businessId), matchImportNames(products.name, candidateProductNames))),
     loadTaxRateIdsByPercent(executor),
   ]);
   const names = new Set(existing.map((row) => productNameKey(row.name)));

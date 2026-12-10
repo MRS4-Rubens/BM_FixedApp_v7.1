@@ -62,10 +62,7 @@ export function assertCustomerEmailsEnabled(): void {
   }
 }
 
-export async function assertMayEmailCustomers(
-  business: BusinessSubscriptionSource,
-  options?: { readonly emailVerified?: unknown; readonly skipSessionLookup?: boolean },
-): Promise<void> {
+export async function assertMayEmailCustomers(business: BusinessSubscriptionSource): Promise<void> {
   assertCustomerEmailsEnabled();
 
   const ent = getPlanEntitlements(business);
@@ -75,16 +72,12 @@ export async function assertMayEmailCustomers(
     });
   }
 
-  let emailVerified = options?.emailVerified;
-  if (!options?.skipSessionLookup && emailVerified === undefined && ent.tier !== 'essentials' && ent.tier !== 'professional') {
-    const session = await getRequestSession();
-    const sessionUser = session?.data?.user as { emailVerified?: unknown } | undefined;
-    emailVerified = sessionUser?.emailVerified;
-  }
+  if (ent.tier === 'essentials' || ent.tier === 'professional') return;
 
+  const session = await getRequestSession();
   const decision = evaluateSenderVerification({
-    isPaidTier: ent.tier === 'essentials' || ent.tier === 'professional',
-    emailVerified,
+    isPaidTier: false,
+    emailVerified: session?.data?.user?.emailVerified,
   });
 
   if (!decision.allowed) {

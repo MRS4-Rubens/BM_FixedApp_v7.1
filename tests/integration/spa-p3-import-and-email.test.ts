@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as schema from '@/lib/db/schema';
-import { validateWorkbookZip } from '@/lib/import/bounded-workbook-zip';
+import * as workbookZip from '@/lib/import/bounded-workbook-zip';
 import { MAX_ZIP_UNCOMPRESSED_BYTES, readImportFile } from '@/lib/import/read-file';
 import { checkAgainstAccount } from '@/lib/import/prepare';
 import type { CustomerColumnKey, ProductColumnKey } from '@/lib/import/columns';
@@ -101,7 +101,7 @@ describe('SPA-P3: .xlsx bounded validation, targeted duplicate lookup, and email
     await pg.close();
   });
 
-  it('skips hidden sheets and reads formula cached results via validateWorkbookZip + readImportFile', async () => {
+  it('parses a bounded workbook copy, skips hidden sheets, and reads cached formula values', async () => {
     const wb = new ExcelJS.Workbook();
     const hidden = wb.addWorksheet('Hidden', { state: 'hidden' });
     hidden.addRow(['Secret']);
@@ -110,13 +110,17 @@ describe('SPA-P3: .xlsx bounded validation, targeted duplicate lookup, and email
     visible.addRow(['Item A', { formula: '10+20', result: 30 }]);
 
     const bytes = Buffer.from(await wb.xlsx.writeBuffer());
-    await expect(validateWorkbookZip(bytes, 200, MAX_ZIP_UNCOMPRESSED_BYTES)).resolves.toBeUndefined();
-
-    const parsed = await readImportFile({ fileName: 'formulas.xlsx', base64: bytes.toString('base64') });
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.header).toEqual(['Name', 'Price']);
-    expect(parsed.rows).toEqual([{ rowNumber: 2, cells: ['Item A', '30'] }]);
+    const normalize = vi.spyOn(workbookZip, 'normalizeWorkbookZip');
+    try {
+      const parsed = await readImportFile({ fileName: 'formulas.xlsx', base64: bytes.toString('base64') });
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.header).toEqual(['Name', 'Price']);
+      expect(parsed.rows).toEqual([{ rowNumber: 2, cells: ['Item A', '30'] }]);
+      expect(normalize).toHaveBeenCalledExactlyOnceWith(bytes, 200, MAX_ZIP_UNCOMPRESSED_BYTES);
+    } finally {
+      normalize.mockRestore();
+    }
   });
 
   it('queries only matching customer GSTINs and normalized names in checkAgainstAccount', async () => {
@@ -183,7 +187,28 @@ describe('SPA-P3: .xlsx bounded validation, targeted duplicate lookup, and email
     expect(queries.some((q) => q.includes('from "products"'))).toBe(false);
   });
 
-  it('short-circuits CUSTOMER_EMAILS_DISABLED before DB/session work and honors skipSessionLookup', async () => {
+  it('uses the JavaScript name comparison for legacy whitespace and Unicode', async () => {
+    await pg.query(
+      'INSERT INTO customers (business_id, name, gstin, state_code) VALUES ($1, $2, NULL, $3)',
+      [bizId, '\tLegacy\u00a0Buyer\t', '29'],
+    );
+    await pg.query(
+      'INSERT INTO products (business_id, name, hsn_sac_code, default_sale_price_paise) VALUES ($1, $2, $3, 10000)',
+      [bizId, '\tKelvin\u00a0\u212a\t', '8471'],
+    );
+    const customers = await checkAgainstAccount(db, bizId, {
+      ok: true, kind: 'customers', indexOf: new Map([['name', 0], ['state', 1]]),
+      rows: [{ rowNumber: 2, cells: ['legacy buyer', 'Karnataka'] }],
+    });
+    const products = await checkAgainstAccount(db, bizId, {
+      ok: true, kind: 'products', indexOf: new Map([['name', 0], ['hsn_sac_code', 1], ['unit', 2], ['price', 3]]),
+      rows: [{ rowNumber: 2, cells: ['kelvin k', '8471', 'PCS', '100'] }],
+    });
+    expect.soft(customers.rows[0]?.status).toBe('duplicate');
+    expect(products.rows[0]?.status).toBe('duplicate');
+  });
+
+  it('requires verified email only for the permitted non-paid sending path', async () => {
     mocks.customerEmailsEnabled = false;
     expect(() => assertCustomerEmailsEnabled()).toThrow(
       'E-mailing customers is not available yet.',
@@ -192,18 +217,18 @@ describe('SPA-P3: .xlsx bounded validation, targeted duplicate lookup, and email
     mocks.customerEmailsEnabled = true;
     mocks.getRequestSession.mockClear();
 
-    await expect(
-      assertMayEmailCustomers(
-        {
-          subscription_plan: 'free',
-          subscription_status: 'active',
-          subscription_ends_at: null,
-          trial_ends_at: null,
-        },
-        { emailVerified: false, skipSessionLookup: true },
-      ),
-    ).rejects.toThrow();
-
+    const business = {
+      subscription_plan: 'free' as const,
+      subscription_status: 'active' as const,
+      subscription_ends_at: null,
+      trial_ends_at: null,
+    };
+    await expect(assertMayEmailCustomers({ ...business, subscription_plan: 'professional' })).resolves.toBeUndefined();
+    await expect(assertMayEmailCustomers({ ...business, subscription_status: 'suspended' }))
+      .rejects.toMatchObject({ code: 'ACCOUNT_SUSPENDED' });
     expect(mocks.getRequestSession).not.toHaveBeenCalled();
+    mocks.getRequestSession.mockResolvedValueOnce({ data: { user: { emailVerified: false } } });
+    await expect(assertMayEmailCustomers(business)).rejects.toMatchObject({ code: 'EMAIL_NOT_VERIFIED' });
+    expect(mocks.getRequestSession).toHaveBeenCalledTimes(1);
   });
 });

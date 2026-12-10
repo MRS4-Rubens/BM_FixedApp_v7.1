@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   userId: '00000000-0000-4000-8000-000000000001',
   businessId: null as string | null,
   emailVerified: true as boolean,
+  verificationLookups: 0,
   userRole: 'owner',
   sendThrows: false,
   rateLimitAllowed: true,
@@ -34,15 +35,18 @@ vi.mock('@/lib/auth/session', () => ({
 
 vi.mock('@/lib/auth/server', () => ({
   auth: {
-    getSession: async () => ({
-      data: {
-        user: {
-          id: state.userId,
-          email: 'user@example.com',
-          emailVerified: state.emailVerified,
+    getSession: async () => {
+      state.verificationLookups += 1;
+      return {
+        data: {
+          user: {
+            id: state.userId,
+            email: 'user@example.com',
+            emailVerified: state.emailVerified,
+          },
         },
-      },
-    }),
+      };
+    },
   },
 }));
 
@@ -110,6 +114,7 @@ import {
   releaseReminderClaim,
 } from '@/lib/invoices/email-claim-tx';
 import { enforceDailyEmailCap } from '@/lib/email/send-guards';
+import { emailInvoice } from '@/lib/actions/invoices/email-invoice';
 import { sendPaymentReminder } from '@/lib/actions/invoices/send-payment-reminder';
 
 const DRIZZLE_DIR = join(process.cwd(), 'drizzle');
@@ -257,6 +262,7 @@ describe('API-011: Outbound Customer Email Hardening Integration (PGlite)', () =
     state.rateLimitAllowed = true;
     state.rateLimitReason = 'limited';
     state.emailVerified = true;
+    state.verificationLookups = 0;
     state.loggedErrors = [];
   });
 
@@ -642,6 +648,15 @@ describe('API-011: Outbound Customer Email Hardening Integration (PGlite)', () =
   });
 
   describe('Case 10: Action-level execution with external mocks', () => {
+    it('skips the extra verification lookup for paid invoice emails and reminders', async () => {
+      const invId = await createFinalizedInvoice({ dueDate: '2026-04-01' });
+      const invoiceResult = await emailInvoice({ invoiceId: invId });
+      const reminderResult = await sendPaymentReminder({ invoiceId: invId });
+      expect(invoiceResult.success).toBe(true);
+      expect(reminderResult.success).toBe(true);
+      expect(state.verificationLookups).toBe(0);
+    });
+
     it('releases claim and logs exactly one error when sending fails', async () => {
       state.sendThrows = true;
       state.loggedErrors = [];
