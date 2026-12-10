@@ -137,8 +137,9 @@ export default async function SettingsPage({
 
   return (
     <SettingsClient
-      key={JSON.stringify([appUser.id, appUser.business_id, appUser.role])}
+      key={JSON.stringify([appUser.id, appUser.role])}
       accountId={appUser.id}
+      businessId={appUser.business_id}
       business={business}
       {...(canViewBilling ? { activePaymentReference } : {})}
       currentFyLabel={currentFyLabel}

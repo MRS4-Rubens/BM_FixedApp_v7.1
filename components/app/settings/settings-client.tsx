@@ -31,6 +31,7 @@ import type { AppRole } from '@/lib/auth/rbac';
 
 interface SettingsClientProps {
   accountId: string;
+  businessId: string | null;
   business: CurrentBusiness | null;
   activePaymentReference?: string | null;
   currentFyLabel: string;
@@ -104,7 +105,23 @@ const NAV_ICONS: Record<NavItem, LucideIcon> = {
   General: SlidersHorizontal,
 };
 
-export function SettingsClient({
+export function SettingsClient(props: SettingsClientProps) {
+  const { businessId } = props;
+  const [scope, setScope] = useState({ businessId, revision: 0 });
+
+  if (scope.businessId !== businessId) {
+    // The first profile save links a business while its form is still showing the celebration.
+    // A change away from an established business must clear the previous business's local state.
+    setScope({
+      businessId,
+      revision: scope.businessId === null ? scope.revision : scope.revision + 1,
+    });
+  }
+
+  return <SettingsContent key={scope.revision} {...props} />;
+}
+
+function SettingsContent({
   accountId,
   business,
   activePaymentReference,

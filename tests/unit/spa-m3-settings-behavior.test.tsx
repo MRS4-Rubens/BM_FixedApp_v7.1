@@ -1,14 +1,28 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Bell } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsSidePanel } from '@/components/app/settings/settings-side-panel';
+import { SettingsClient } from '@/components/app/settings/settings-client';
 import { TeamTab } from '@/components/app/settings/team-tab/team-tab';
 
 const getTeam = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/actions/team/get-team', () => ({ getTeam }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/components/app/settings/business-profile-form', () => ({
+  BusinessProfileForm: () => {
+    const [celebrating, setCelebrating] = useState(false);
+    return (
+      <>
+        <button onClick={() => setCelebrating(true)}>Complete first profile</button>
+        {celebrating && <div role="status" aria-label="Profile celebration">Business Profile Created!</div>}
+      </>
+    );
+  },
+}));
+vi.mock('@/components/app/settings/invoice-settings-form', () => ({ InvoiceSettingsForm: () => null }));
+vi.mock('@/components/app/settings/logo-upload-card', () => ({ LogoUploadCard: () => null }));
 vi.mock('@/components/app/settings/team-tab/seat-summary', () => ({ SeatSummary: () => null }));
 vi.mock('@/components/app/settings/team-tab/invite-form', () => ({ InviteForm: () => null }));
 vi.mock('@/components/app/settings/team-tab/invite-link-panel', () => ({ InviteLinkPanel: () => null }));
@@ -37,6 +51,34 @@ afterEach(async () => {
 });
 
 describe('SPA-M3 Settings behavior', () => {
+  it('keeps the Business Profile form mounted on its first business link and resets it on later scope changes', async () => {
+    const renderSettings = async (businessId: string | null) => {
+      await act(async () => root.render(
+        <SettingsClient accountId="test-owner" businessId={businessId} business={null}
+          currentFyLabel="2026-27" nowMs={0} userRole="owner" />,
+      ));
+    };
+    const profileButton = () => [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Complete first profile',
+    )!;
+
+    await renderSettings(null);
+    const initialButton = profileButton();
+    await act(async () => initialButton.click());
+    await renderSettings('first-business');
+    expect(profileButton()).toBe(initialButton);
+    const celebration = () => host.querySelector('[aria-label="Profile celebration"]');
+    expect(celebration()?.textContent).toBe('Business Profile Created!');
+
+    await renderSettings('other-business');
+    const secondButton = profileButton();
+    expect(secondButton).not.toBe(initialButton);
+    expect(celebration()).toBeNull();
+
+    await renderSettings(null);
+    expect(profileButton()).not.toBe(secondButton);
+  });
+
   it('refreshes a heading after text-only changes and measures a scroll burst once per frame', async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;
