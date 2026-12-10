@@ -171,6 +171,9 @@ describe('AUTH-002: Provisioning & Self-Healing Integration Tests (PGlite)', () 
 
     it('logs and re-throws real DB failures (never returns null)', async () => {
       const brokenDb = {
+        select: () => {
+          throw new Error('Connection terminated unexpectedly');
+        },
         insert: () => {
           throw new Error('Connection terminated unexpectedly');
         },

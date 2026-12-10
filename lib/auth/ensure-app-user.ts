@@ -10,9 +10,24 @@ export interface EnsureAppUserInput {
   email?: string | null;
 }
 
-/** Idempotent, race-safe provisioning: INSERT … ON CONFLICT DO NOTHING, then read. Real DB errors are logged and re-thrown. */
+async function backfillEmailIfMissing(existing: AppUser, email: string | null | undefined): Promise<AppUser> {
+  if (!email || existing.email) return existing;
+  const [updated] = await db
+    .update(users)
+    .set({ email, updated_at: new Date() })
+    .where(and(eq(users.id, existing.id), isNull(users.email)))
+    .returning();
+  return updated ?? existing;
+}
+
+/** Idempotent, race-safe provisioning: SELECT first for existing users, then INSERT … ON CONFLICT DO NOTHING on signup. Real DB errors are logged and re-thrown. */
 export async function ensureAppUser(input: EnsureAppUserInput): Promise<AppUser> {
   try {
+    const [existing] = await db.select().from(users).where(eq(users.auth_user_id, input.authUserId)).limit(1);
+    if (existing) {
+      return backfillEmailIfMissing(existing, input.email);
+    }
+
     const [inserted] = await db
       .insert(users)
       .values({
@@ -26,19 +41,12 @@ export async function ensureAppUser(input: EnsureAppUserInput): Promise<AppUser>
       .returning();
     if (inserted) return inserted;
 
-    const [existing] = await db.select().from(users).where(eq(users.auth_user_id, input.authUserId)).limit(1);
-    if (!existing) {
+    // Concurrent signup race: another request inserted the row between SELECT and INSERT.
+    const [raced] = await db.select().from(users).where(eq(users.auth_user_id, input.authUserId)).limit(1);
+    if (!raced) {
       throw new Error('ensureAppUser: users row missing after conflict-free insert');
     }
-    if (input.email && !existing.email) {
-      const [updated] = await db
-        .update(users)
-        .set({ email: input.email, updated_at: new Date() })
-        .where(and(eq(users.id, existing.id), isNull(users.email)))
-        .returning();
-      return updated ?? existing;
-    }
-    return existing;
+    return backfillEmailIfMissing(raced, input.email);
   } catch (error: unknown) {
     logError('ensure-app-user', error, { authUserId: input.authUserId });
     throw error;

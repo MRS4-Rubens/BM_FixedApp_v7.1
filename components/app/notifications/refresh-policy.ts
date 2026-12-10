@@ -9,3 +9,8 @@ export const FOCUS_THROTTLE_MS = 2 * 60_000;
 export function shouldTimedRefresh(visible: boolean, now: number, lastActivityAt: number): boolean {
   return visible && now - lastActivityAt <= ACTIVE_WINDOW_MS;
 }
+
+/** PURE: should a route change trigger a background notification refresh? */
+export function shouldRefreshOnNavigate(now: number, lastFetchAt: number): boolean {
+  return now - lastFetchAt >= FOCUS_THROTTLE_MS;
+}
