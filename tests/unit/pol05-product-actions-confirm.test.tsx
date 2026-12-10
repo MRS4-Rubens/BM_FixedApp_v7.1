@@ -72,7 +72,7 @@ describe('product status confirmation', () => {
   it.each([
     ['Deactivate', true, mock.deactivate, mock.reactivate],
     ['Reactivate', false, mock.reactivate, mock.deactivate],
-  ] as const)('awaits %s and refreshes only after success', async (label, isActive, action, other) => {
+  ] as const)('awaits %s, then closes without an extra client refresh', async (label, isActive, action, other) => {
     let finish!: (value: typeof success) => void;
     action.mockReturnValue(new Promise<typeof success>(resolve => { finish = resolve; }));
     await show(isActive, 'staff');
@@ -90,7 +90,7 @@ describe('product status confirmation', () => {
     expect(action).toHaveBeenCalledWith({ id });
     expect(other).not.toHaveBeenCalled();
     await act(async () => finish(success));
-    expect(mock.refresh).toHaveBeenCalledTimes(1);
+    expect(mock.refresh).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
     await show(!isActive, 'staff');
     expect(button((isActive ? 'Reactivate' : 'Deactivate') + ' Product').disabled).toBe(false);
@@ -112,7 +112,7 @@ describe('product status confirmation', () => {
     expect(host.querySelector('[role="alert"]')).toBeNull();
     await click(button('Deactivate', dialog()!));
     expect(mock.deactivate).toHaveBeenCalledTimes(2);
-    expect(mock.refresh).toHaveBeenCalledTimes(1);
+    expect(mock.refresh).not.toHaveBeenCalled();
   });
 
   it('keeps the action hidden for read-only accountants', async () => {

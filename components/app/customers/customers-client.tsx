@@ -191,6 +191,7 @@ export function CustomersClient({
                         {canEdit ? (
                           <Link
                             href={`/customers/${c.id}/edit`}
+                            prefetch={false}
                             className="font-bold text-base sm:text-lg text-foreground group-hover:text-indigo-600 transition-colors truncate block leading-snug"
                           >
                             {c.name}

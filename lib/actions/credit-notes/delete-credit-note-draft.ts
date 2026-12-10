@@ -5,6 +5,7 @@ import { EDITOR_ROLES } from '@/lib/auth/rbac';
 import { ActionError } from '@/lib/actions/_shared/errors';
 import { db } from '@/lib/db/client';
 import { creditNotes, creditNoteLineItems } from '@/lib/db/schema';
+import { setLocalLockTimeout, toBusyActionError } from '@/lib/db/transaction';
 import { eq, and } from 'drizzle-orm';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
@@ -21,30 +22,36 @@ export const deleteCreditNoteDraft = createAuthenticatedAction(
       throw new ActionError('Your account is not linked to a business profile.', { code: 'NO_BUSINESS_LINKED' });
     }
 
-    const cnRows = await db
-      .select()
-      .from(creditNotes)
-      .where(and(eq(creditNotes.id, input.id), eq(creditNotes.business_id, businessId)));
+    let invoiceId: string;
+    try {
+      invoiceId = await db.transaction(async (tx) => {
+        await setLocalLockTimeout(tx);
+        const [creditNote] = await tx
+          .select({ lifecycleStatus: creditNotes.lifecycle_status, invoiceId: creditNotes.original_invoice_id })
+          .from(creditNotes)
+          .where(and(eq(creditNotes.id, input.id), eq(creditNotes.business_id, businessId)))
+          .for('update');
 
-    if (cnRows.length === 0) {
-      throw new ActionError('Credit note not found.', { code: 'NOT_FOUND' });
+        if (!creditNote) {
+          throw new ActionError('Credit note not found.', { code: 'NOT_FOUND' });
+        }
+        if (creditNote.lifecycleStatus !== 'draft') {
+          throw new ActionError(
+            'Finalized credit notes cannot be deleted under GST law. They are permanent tax records.',
+            { code: 'CANNOT_DELETE_FINALIZED' }
+          );
+        }
+        await tx.delete(creditNoteLineItems).where(eq(creditNoteLineItems.credit_note_id, input.id));
+        await tx.delete(creditNotes).where(eq(creditNotes.id, input.id));
+        return creditNote.invoiceId;
+      });
+    } catch (error: unknown) {
+      throw toBusyActionError(error) ?? error;
     }
 
-    const creditNote = cnRows[0];
-    if (creditNote.lifecycle_status !== 'draft') {
-      throw new ActionError(
-        'Finalized credit notes cannot be deleted under GST law. They are permanent tax records.',
-        { code: 'CANNOT_DELETE_FINALIZED' }
-      );
-    }
-
-    await db.transaction(async (tx) => {
-      await tx.delete(creditNoteLineItems).where(eq(creditNoteLineItems.credit_note_id, creditNote.id));
-      await tx.delete(creditNotes).where(eq(creditNotes.id, creditNote.id));
-    });
-
-    revalidatePath(`/invoices/${creditNote.original_invoice_id}`);
+    revalidatePath(`/invoices/${invoiceId}`);
     revalidatePath('/invoices');
+    revalidatePath('/credit-notes');
 
     return { success: true };
   },

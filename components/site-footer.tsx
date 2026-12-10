@@ -53,7 +53,7 @@ export function SiteFooter() {
                 <li key={href}><Link href={href} className={linkStyle}>{label}</Link></li>
               ))}
               <li>
-                <Link href="/dashboard" className={`inline-flex items-center gap-1 font-semibold text-indigo-300 ${linkStyle}`}>
+                <Link href="/dashboard" prefetch={false} className={`inline-flex items-center gap-1 font-semibold text-indigo-300 ${linkStyle}`}>
                   Merchant portal
                   <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
                 </Link>
@@ -79,7 +79,7 @@ export function SiteFooter() {
               <li>Encrypted connections</li>
               <li>Private business workspaces</li>
             </ul>
-            <Link href={SUPPORT_FORM_HREF} className={`inline-flex max-w-full items-center gap-1.5 text-base font-semibold text-indigo-300 ${linkStyle}`}>
+            <Link href={SUPPORT_FORM_HREF} prefetch={false} className={`inline-flex max-w-full items-center gap-1.5 text-base font-semibold text-indigo-300 ${linkStyle}`}>
               <MessageSquare aria-hidden="true" className="size-4 shrink-0" />
               Contact support
             </Link>

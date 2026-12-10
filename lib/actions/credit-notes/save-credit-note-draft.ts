@@ -46,28 +46,11 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
         if (originalInvoice.lifecycle_status !== 'finalized') {
           throw new ActionError('Credit notes can only be issued against finalized invoices.', { code: 'INVALID_STATUS' });
         }
-        // MONEY-08 / MONEY-09: the date the note will carry (a sent date, else today) must pass the same rule finalize
-        // applies (never the future, never before the invoice, current financial year, at most 30 days back, and not
-        // after the CGST section 34 deadline for this invoice).
-        {
-          const todayIso = formatIstDateAsIso(new Date());
-          const dateDecision = evaluateCreditNoteDate({
-            issueDateIso: input.issue_date ?? todayIso,
-            todayIso,
-            originalInvoiceDateIso: originalInvoice.invoice_date,
-          });
-          if (!dateDecision.ok) {
-            throw new ActionError(dateDecision.message, {
-              code: dateDecision.code,
-              ...(input.issue_date ? { fieldErrors: { issue_date: [dateDecision.message] } } : {}),
-            });
-          }
-        }
-
         // 2. Updating an existing draft: lock it, scoped to this business AND this invoice.
+        let issueDate = input.issue_date ?? null;
         if (input.id) {
           const [existing] = await tx
-            .select()
+            .select({ lifecycleStatus: creditNotes.lifecycle_status, issueDate: creditNotes.issue_date })
             .from(creditNotes)
             .where(
               and(
@@ -78,9 +61,24 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
             )
             .for('update');
           if (!existing) throw new ActionError('Credit note not found.', { code: 'NOT_FOUND' });
-          if (existing.lifecycle_status !== 'draft') {
+          if (existing.lifecycleStatus !== 'draft') {
             throw new ActionError('This credit note has already been finalized and cannot be edited.', { code: 'ALREADY_FINALIZED' });
           }
+          issueDate ??= existing.issueDate;
+        }
+
+        // MONEY-08 / MONEY-09: validate the effective issue date against the same policy used at finalization.
+        const todayIso = formatIstDateAsIso(new Date());
+        const dateDecision = evaluateCreditNoteDate({
+          issueDateIso: issueDate ?? todayIso,
+          todayIso,
+          originalInvoiceDateIso: originalInvoice.invoice_date,
+        });
+        if (!dateDecision.ok) {
+          throw new ActionError(dateDecision.message, {
+            code: dateDecision.code,
+            ...(issueDate ? { fieldErrors: { issue_date: [dateDecision.message] } } : {}),
+          });
         }
 
         // 3. Authoritative derivation from the ORIGINAL lines (server is the only source of price/tax/HSN/UoM).
@@ -108,7 +106,7 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
         });
 
         // 4. Financial year for the credit-note date.
-        const issueDateObj = input.issue_date ? parseIsoDateToIstDate(input.issue_date) : new Date();
+        const issueDateObj = parseIsoDateToIstDate(issueDate ?? todayIso);
         const activeFy = await getOrCreateCurrentFinancialYear(tx, businessId, issueDateObj);
 
         const cnData = {
@@ -117,7 +115,7 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
           financial_year_id: activeFy.id,
           reason: input.reason,
           lifecycle_status: 'draft' as const,
-          issue_date: input.issue_date || null,
+          issue_date: issueDate,
           subtotal_paise: totals.subtotalPaise,
           total_cgst_paise: totals.totalCgstPaise,
           total_sgst_paise: totals.totalSgstPaise,
@@ -179,6 +177,7 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
 
         revalidatePath(`/invoices/${originalInvoice.id}`);
         revalidatePath(`/credit-notes/${creditNoteId}`);
+        revalidatePath('/credit-notes');
         return { id: creditNoteId };
       });
     } catch (error: unknown) {

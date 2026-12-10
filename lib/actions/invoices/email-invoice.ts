@@ -9,6 +9,7 @@ import { logError } from '@/lib/actions/_shared/logger';
 import { db } from '@/lib/db/client';
 import { toBusyActionError, withTransactionRetry } from '@/lib/db/transaction';
 import {
+  assertCustomerEmailsEnabled,
   assertMayEmailCustomers,
   enforceDailyEmailCap,
   loadSenderBusiness,
@@ -53,10 +54,11 @@ export const emailInvoice = createAuthenticatedAction(
     const { invoiceId } = input;
     const businessId = appUser.business_id;
 
-    // 1. Load sender business profile
-    const business = await loadSenderBusiness(businessId);
+    // 1. Short-circuit before the sender lookup when customer emails are disabled.
+    assertCustomerEmailsEnabled();
 
-    // 2. Verification and suspension checks
+    // 2. Load the business before checking its sending eligibility.
+    const business = await loadSenderBusiness(businessId);
     await assertMayEmailCustomers(business);
 
     // 3. Atomically claim invoice email under invoice row lock

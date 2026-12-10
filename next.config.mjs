@@ -12,6 +12,18 @@ if (process.env.RENDER === 'true' &&
   throw new Error('Render sign-in requires NEXT_PUBLIC_LOGIN_TURNSTILE_SITE_KEY and LOGIN_TURNSTILE_SECRET_KEY.');
 }
 
+const STATIC_ASSET_CACHE_CONTROL = 'public, max-age=86400, stale-while-revalidate=604800';
+const STATIC_ASSET_SOURCES = [
+  '/branding/:path*',
+  '/icon.svg',
+  '/app-icon-192.png',
+  '/app-icon-512.png',
+  '/apple-icon.png',
+  '/icon-dark-32x32.png',
+  '/icon-light-32x32.png',
+  '/favicon.ico',
+];
+
 const nextConfig = {
   // Inlined into browser code so client-side Sentry events carry the same release as the server.
   env: { NEXT_PUBLIC_SENTRY_RELEASE: releaseName },
@@ -30,12 +42,17 @@ const nextConfig = {
   poweredByHeader: false, // SEC-001: do not advertise the framework
   async headers() {
     // Config files are the only place allowed to read process.env directly (ARCH-002 exception).
-    return buildSecurityHeaderRules({
+    const securityRules = buildSecurityHeaderRules({
       isProduction: process.env.NODE_ENV === 'production',
       sentryDsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
       storageEndpoint: process.env.IDRIVE_E2_ENDPOINT,
       loginChallengeEnabled,
     });
+    const staticAssetRules = STATIC_ASSET_SOURCES.map((source) => ({
+      source,
+      headers: [{ key: 'Cache-Control', value: STATIC_ASSET_CACHE_CONTROL }],
+    }));
+    return [...securityRules, ...staticAssetRules];
   },
 };
 

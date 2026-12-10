@@ -45,6 +45,7 @@ interface SettingsSidePanelProps<T extends string> {
 function readPageSections(root: HTMLElement): PageSection[] {
   const sections: PageSection[] = [];
   root.querySelectorAll('h3').forEach((heading, index) => {
+    if (heading.closest('.hidden, [hidden]')) return;
     // The badge is the heading's sibling, or one level up when an icon tile sits between them.
     let row = heading.parentElement;
     let badge = row?.querySelector<HTMLElement>(':scope > .rounded-full');
@@ -66,6 +67,21 @@ function readPageSections(root: HTMLElement): PageSection[] {
   return sections;
 }
 
+function sectionsEqual(a: readonly PageSection[], b: readonly PageSection[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].key !== b[i].key ||
+      a[i].title !== b[i].title ||
+      a[i].badgeClass !== b[i].badgeClass ||
+      a[i].element !== b[i].element
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function SettingsSidePanel<T extends string>({
   groups,
   visibleItems,
@@ -80,38 +96,57 @@ export function SettingsSidePanel<T extends string>({
   const [sections, setSections] = useState<PageSection[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
 
-  // Re-read the numbered parts whenever the open section's content changes.
+  // Re-read the numbered parts when sections change or a heading label is updated.
   useEffect(() => {
     const root = contentRef.current;
     if (!root) return;
     let frame = 0;
     const read = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setSections(readPageSections(root)));
+      frame = requestAnimationFrame(() => {
+        const next = readPageSections(root);
+        setSections((prev) => (sectionsEqual(prev, next) ? prev : next));
+      });
     };
     read();
-    const observer = new MutationObserver(read);
-    observer.observe(root, { childList: true, subtree: true });
+    const observer = new MutationObserver((mutations) => {
+      if (mutations.some((mutation) => {
+        const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+        return target?.closest('h3') ||
+          [...mutation.addedNodes, ...mutation.removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE);
+      })) read();
+    });
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
   }, [contentRef, active]);
 
-  // Highlight the part being read. Scroll events do not bubble, so listen in the capture phase (the page scrolls
-  // inside the app's scroll region on small screens and in the window on large ones).
+  // Highlight the part being read. Throttle scroll measurements to at most once per animation frame.
   useEffect(() => {
     if (sections.length === 0) return;
+    let scrollFrame = 0;
     const update = () => {
       let next = sections[0]?.key ?? null;
       for (const section of sections) {
         if (section.element.getBoundingClientRect().top < 160) next = section.key;
       }
-      setCurrent(next);
+      setCurrent((prev) => (prev === next ? prev : next));
+    };
+    const onScroll = () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        update();
+      });
     };
     update();
-    document.addEventListener('scroll', update, true);
-    return () => document.removeEventListener('scroll', update, true);
+    document.addEventListener('scroll', onScroll, true);
+    return () => {
+      cancelAnimationFrame(scrollFrame);
+      document.removeEventListener('scroll', onScroll, true);
+    };
   }, [sections]);
 
   const statusText =

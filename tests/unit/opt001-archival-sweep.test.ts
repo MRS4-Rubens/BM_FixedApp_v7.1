@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Sentry from '@sentry/nextjs';
+import type { ClaimedDocument } from '@/lib/storage/archival-claims';
 
 const mockClaimBatch = vi.fn();
 const mockCountExhausted = vi.fn();
@@ -26,6 +27,7 @@ vi.mock('@sentry/nextjs', () => ({
 }));
 
 import { runArchivalSweep } from '@/lib/storage/archival-sweep';
+import { archiveClaimedDocument } from '@/lib/storage/archival-core';
 import { ARCHIVAL_STALE_PENDING_MINUTES } from '@/lib/storage/archival-config';
 
 describe('OPT-001: archival sweep stale & exhausted backlog alerts', () => {
@@ -34,6 +36,35 @@ describe('OPT-001: archival sweep stale & exhausted backlog alerts', () => {
     mockClaimBatch.mockResolvedValue([]); // empty queue
     mockCountExhausted.mockResolvedValue(0);
     mockCountStalePending.mockResolvedValue(0);
+  });
+
+  it('rechecks invoices after a credit note batch because claims can become available during the run', async () => {
+    const creditNote: ClaimedDocument = { id: 'credit-note', businessId: 'business', claimId: 'credit-claim', attempts: 1 };
+    const invoice: ClaimedDocument = { id: 'invoice', businessId: 'business', claimId: 'invoice-claim', attempts: 1 };
+    mockClaimBatch
+      .mockResolvedValueOnce([]) // no invoice claimable when first checked
+      .mockResolvedValueOnce([creditNote])
+      .mockImplementation((_db, kind) =>
+        Promise.resolve(kind === 'invoice' && vi.mocked(archiveClaimedDocument).mock.calls.length === 1 ? [invoice] : []),
+      );
+    vi.mocked(archiveClaimedDocument).mockResolvedValue({ success: true });
+
+    const summary = await runArchivalSweep();
+
+    expect(archiveClaimedDocument).toHaveBeenNthCalledWith(1, 'credit_note', creditNote);
+    expect(archiveClaimedDocument).toHaveBeenNthCalledWith(2, 'invoice', invoice);
+    expect(summary.succeeded).toBe(2);
+  });
+
+  it('reports exhausted attempts even when the later stale-count query fails', async () => {
+    mockCountExhausted.mockResolvedValueOnce(2);
+    mockCountStalePending.mockRejectedValueOnce(new Error('Stale count unavailable'));
+
+    await expect(runArchivalSweep()).rejects.toThrow('Stale count unavailable');
+    expect(Sentry.captureMessage).toHaveBeenCalledWith(
+      'Archival backlog: documents exhausted attempts',
+      expect.objectContaining({ extra: { invoices: 2, creditNotes: 0 } }),
+    );
   });
 
   it('passes ARCHIVAL_STALE_PENDING_MINUTES (60) to countStalePending and does not alert when 0 stale', async () => {

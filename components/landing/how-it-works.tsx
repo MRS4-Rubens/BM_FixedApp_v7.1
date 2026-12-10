@@ -1,52 +1,34 @@
-'use client'
-
 import { Rocket } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { HowItWorksList } from './how-it-works-list'
 
 const steps = [
   {
     title: 'Set up your business',
     description: 'Enter your GSTIN and business details once. Invoice BizFolio checks the GSTIN format.',
     accent: 'from-rose-500 to-pink-600 ring-rose-200',
-    pulse: 'motion-safe:animate-[pulseRingRose_2s_ease-out_2]',
+    pulse: 'motion-safe:group-data-[pulse]/how-steps:animate-[pulseRingRose_2s_ease-out_2]',
   },
   {
     title: 'Add customers & products',
     description: 'Save customer and product details once and reuse them on every invoice.',
     accent: 'from-amber-600 to-orange-600 ring-amber-200',
-    pulse: 'motion-safe:animate-[pulseRingAmber_2s_ease-out_2]',
+    pulse: 'motion-safe:group-data-[pulse]/how-steps:animate-[pulseRingAmber_2s_ease-out_2]',
   },
   {
     title: 'Invoice & share',
     description: 'Choose a customer and items, finalize the invoice, then email the PDF or share it on WhatsApp.',
     accent: 'from-emerald-600 to-teal-600 ring-emerald-200',
-    pulse: 'motion-safe:animate-[pulseRingEmerald_2s_ease-out_2]',
+    pulse: 'motion-safe:group-data-[pulse]/how-steps:animate-[pulseRingEmerald_2s_ease-out_2]',
   },
   {
     title: 'Track payments',
     description: 'Record payments, check outstanding balances, and get overdue alerts.',
     accent: 'from-indigo-600 to-violet-600 ring-indigo-200',
-    pulse: 'motion-safe:animate-[pulseRingIndigo_2s_ease-out_2]',
+    pulse: 'motion-safe:group-data-[pulse]/how-steps:animate-[pulseRingIndigo_2s_ease-out_2]',
   },
 ]
 
 export function HowItWorks() {
-  const listRef = useRef<HTMLOListElement>(null)
-  const [pulseSteps, setPulseSteps] = useState(false)
-
-  useEffect(() => {
-    const list = listRef.current
-    if (!list || !('IntersectionObserver' in window)) return
-
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      setPulseSteps(true)
-      observer.disconnect()
-    }, { threshold: 0.25 })
-    observer.observe(list)
-    return () => observer.disconnect()
-  }, [])
-
   return (
     <section id="how" aria-labelledby="how-heading" className="scroll-mt-24 px-5 py-8 sm:px-8 sm:py-10">
       <div className="mx-auto max-w-6xl">
@@ -63,11 +45,11 @@ export function HowItWorks() {
           </p>
         </div>
 
-        <ol ref={listRef} role="list" className="grid gap-5 sm:grid-cols-2 sm:gap-7 lg:grid-cols-4 lg:gap-5">
+        <HowItWorksList>
           {steps.map(({ title, description, accent, pulse }, index) => (
             <li key={title} className="flex items-start gap-4 sm:flex-col sm:items-center sm:text-center">
               <span aria-hidden="true" className="relative grid size-11 shrink-0 place-items-center rounded-xl sm:size-14 sm:rounded-2xl">
-                <span className={`pointer-events-none absolute inset-0 rounded-[inherit] ${pulseSteps ? pulse : ''}`} />
+                <span className={`pointer-events-none absolute inset-0 rounded-[inherit] ${pulse}`} />
                 <span className={`relative grid size-full place-items-center rounded-[inherit] bg-linear-to-br text-xl font-bold leading-none text-white ring-2 sm:text-2xl ${accent}`}>
                   {index + 1}
                 </span>
@@ -78,7 +60,7 @@ export function HowItWorks() {
               </div>
             </li>
           ))}
-        </ol>
+        </HowItWorksList>
       </div>
     </section>
   )

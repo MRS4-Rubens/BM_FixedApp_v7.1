@@ -627,6 +627,13 @@ describe('API-004: Credit note binding to original invoice lines', () => {
       // A draft whose stored date was hand-edited to 40 days ago is refused at finalize and stays a draft.
       const stale = expectSuccess(await saveCreditNoteDraft(base));
       await pg.query('UPDATE credit_notes SET issue_date = $2 WHERE id = $1', [stale.id, shift(-40)]);
+      const staleEdit = await saveCreditNoteDraft({ ...base, id: stale.id });
+      expect(staleEdit.success).toBe(false);
+      if (!staleEdit.success) {
+        expect(['CREDIT_NOTE_DATE_TOO_OLD', 'CREDIT_NOTE_DATE_BEFORE_INVOICE', 'CREDIT_NOTE_DATE_CROSS_FY']).toContain(
+          staleEdit.error.code,
+        );
+      }
       const res = await finalizeCreditNote({ id: stale.id });
       expect(res.success).toBe(false);
       if (!res.success) {

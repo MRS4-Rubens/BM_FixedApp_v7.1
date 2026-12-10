@@ -267,7 +267,7 @@ export function ProductsClient({
             );
 
             return canEdit ? (
-              <Link key={product.id} href={`/products/${product.id}/edit`} className={cardClassName}>
+              <Link key={product.id} href={`/products/${product.id}/edit`} prefetch={false} className={cardClassName}>
                 {cardContent}
               </Link>
             ) : (

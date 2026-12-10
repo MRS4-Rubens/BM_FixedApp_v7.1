@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { DbTransaction } from '@/lib/db/client';
 import { customers, products, taxRates } from '@/lib/db/schema';
 import { formatIstDateAsIso } from '@/lib/invoices/ist-date';
@@ -68,22 +68,80 @@ export type CheckedImport =
   | { readonly kind: 'customers'; readonly rows: readonly CheckedRow<CustomerInsert>[] }
   | { readonly kind: 'products'; readonly rows: readonly CheckedRow<ProductInsert>[] };
 
+function cellAt(row: SheetRow, colIndex: number | undefined): string {
+  return colIndex === undefined ? '' : (row.cells[colIndex] ?? '');
+}
+
+function matchImportNames(column: typeof customers.name | typeof products.name, names: string[]) {
+  // For printable ASCII, C-locale folding matches the JavaScript name key.
+  // Keep other names for the existing JavaScript comparison, which handles Unicode and whitespace.
+  const normalized = sql`lower(regexp_replace(btrim(${column}) collate "C", ' +', ' ', 'g'))`;
+  return or(inArray(normalized, names), sql`${column} collate "C" ~ '[^ -~]'`);
+}
+
 export async function checkAgainstAccount(
   executor: Executor,
   businessId: string,
   parsed: Extract<ParsedImport, { ok: true }>,
 ): Promise<CheckedImport> {
   if (parsed.kind === 'customers') {
-    const existing = await executor
-      .select({ name: customers.name, gstin: customers.gstin })
-      .from(customers)
-      .where(eq(customers.business_id, businessId));
+    const nameCol = parsed.indexOf.get('name');
+    const gstinCol = parsed.indexOf.get('gstin');
+    const candidateGstinsSet = new Set<string>();
+    const candidateNamesSet = new Set<string>();
+
+    for (const row of parsed.rows) {
+      const gstin = cellAt(row, gstinCol).trim().toUpperCase();
+      if (gstin.length > 0) {
+        candidateGstinsSet.add(gstin);
+      } else {
+        const nameKey = customerNameKey(cellAt(row, nameCol));
+        if (nameKey.length > 0) candidateNamesSet.add(nameKey);
+      }
+    }
+
+    const candidateGstins = Array.from(candidateGstinsSet);
+    const candidateNames = Array.from(candidateNamesSet);
+    const matchFilters = [
+      ...(candidateGstins.length > 0 ? [inArray(sql`upper(${customers.gstin} collate "C")`, candidateGstins)] : []),
+      ...(candidateNames.length > 0
+        ? [and(or(isNull(customers.gstin), eq(customers.gstin, '')), matchImportNames(customers.name, candidateNames))]
+        : []),
+    ];
+
+    const existing =
+      matchFilters.length === 0
+        ? []
+        : await executor
+            .select({ name: customers.name, gstin: customers.gstin })
+            .from(customers)
+            .where(
+              and(
+                eq(customers.business_id, businessId),
+                matchFilters.length === 1 ? matchFilters[0] : or(...matchFilters),
+              ),
+            );
+
     const gstins = new Set(existing.flatMap((row) => (row.gstin ? [row.gstin.toUpperCase()] : [])));
     const unregisteredNames = new Set(existing.flatMap((row) => (row.gstin ? [] : [customerNameKey(row.name)])));
     return { kind: 'customers', rows: checkCustomerRows(parsed.rows, parsed.indexOf, gstins, unregisteredNames) };
   }
+
+  const nameCol = parsed.indexOf.get('name');
+  const candidateProductNamesSet = new Set<string>();
+  for (const row of parsed.rows) {
+    const nameKey = productNameKey(cellAt(row, nameCol));
+    if (nameKey.length > 0) candidateProductNamesSet.add(nameKey);
+  }
+  const candidateProductNames = Array.from(candidateProductNamesSet);
+
   const [existing, rates] = await Promise.all([
-    executor.select({ name: products.name }).from(products).where(eq(products.business_id, businessId)),
+    candidateProductNames.length === 0
+      ? Promise.resolve([])
+      : executor
+          .select({ name: products.name })
+          .from(products)
+          .where(and(eq(products.business_id, businessId), matchImportNames(products.name, candidateProductNames))),
     loadTaxRateIdsByPercent(executor),
   ]);
   const names = new Set(existing.map((row) => productNameKey(row.name)));

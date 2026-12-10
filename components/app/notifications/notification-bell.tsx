@@ -8,10 +8,10 @@ import { cn } from '@/lib/utils';
 import type { NotificationList, NotificationListItem } from '@/lib/notifications/list';
 import { markNotificationsRead } from '@/lib/actions/notifications/mark-notifications-read';
 import { badgeText, relativeTime, safeInternalLink } from './notification-format';
-import { FOCUS_THROTTLE_MS, shouldTimedRefresh } from './refresh-policy';
+import { FOCUS_THROTTLE_MS, shouldRefreshOnNavigate, shouldTimedRefresh } from './refresh-policy';
 
 /**
- * Backup re-check while the tab is visible. The bell also refreshes on window focus, on every page change and when
+ * Backup re-check while the tab is visible. The bell also refreshes on window focus, after a navigation cooldown and when
  * it is opened (LAUNCH-L1 Option C). Kept long on purpose: each check wakes the database, and Neon Free sleeps only
  * after 5 idle minutes, so a short timer would keep it awake all day on a shop PC.
  */
@@ -56,10 +56,12 @@ export function NotificationBell() {
   // Every refresh and every read-change takes a new number. A refresh only applies its result if nothing newer
   // started meanwhile, so a slow refresh can never overwrite a newer "marked as read" on screen.
   const generation = useRef(0);
+  const lastFetchAtRef = useRef(0);
   const pathname = usePathname();
   const lastPathname = useRef(pathname);
 
   const refresh = useCallback(async () => {
+    lastFetchAtRef.current = Date.now();
     generation.current += 1;
     const mine = generation.current;
     const result = await fetchNotifications();
@@ -78,9 +80,7 @@ export function NotificationBell() {
   useEffect(() => {
     // Initial load after mount (async, so no synchronous setState inside the effect body).
     let lastActivityAt = Date.now();
-    let lastFetchAt = Date.now();
     const run = () => {
-      lastFetchAt = Date.now();
       void refresh();
     };
     const first = setTimeout(run, 0);
@@ -92,7 +92,7 @@ export function NotificationBell() {
     };
     const onFocus = () => {
       onActivity();
-      if (Date.now() - lastFetchAt >= FOCUS_THROTTLE_MS) run();
+      if (Date.now() - lastFetchAtRef.current >= FOCUS_THROTTLE_MS) run();
     };
     window.addEventListener('focus', onFocus);
     window.addEventListener('pointerdown', onActivity, { passive: true });
@@ -107,11 +107,12 @@ export function NotificationBell() {
   }, [refresh]);
 
   useEffect(() => {
-    // Page change inside the app (the top bar stays mounted): pick up anything new. The first render is covered by
-    // the initial load above.
+    // Page change inside the app (the top bar stays mounted): pick up anything new, subject to cooldown.
     if (lastPathname.current === pathname) return;
     lastPathname.current = pathname;
-    const onNavigate = setTimeout(() => void refresh(), 0);
+    const onNavigate = setTimeout(() => {
+      if (shouldRefreshOnNavigate(Date.now(), lastFetchAtRef.current)) void refresh();
+    }, 0);
     return () => clearTimeout(onNavigate);
   }, [pathname, refresh]);
 

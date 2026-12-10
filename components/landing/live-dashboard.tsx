@@ -54,11 +54,31 @@ export function LiveDashboard() {
   const [isInView, setIsInView] = useState(false)
   const [isPageVisible, setIsPageVisible] = useState(true)
   const [paused, setPaused] = useState(false)
-  const isActive = isInView && isPageVisible && !paused
   const areaGradient = useId()
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => {
-    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+  const lastRefreshAt = useRef<number | null>(null)
+  const pulseTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
+  const activityIdCounter = useRef(5)
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
+  const autoPaused = paused || prefersReducedMotion
+  const isActive = isInView && isPageVisible && !autoPaused
+
+  useEffect(() => {
+    const timers = pulseTimeouts.current
+    return () => {
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setPrefersReducedMotion(mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
   }, [])
 
   useEffect(() => {
@@ -78,15 +98,16 @@ export function LiveDashboard() {
   }, [])
 
   useEffect(() => {
+    lastRefreshAt.current ??= Date.now()
     const handleVisibilityChange = () => {
       setIsPageVisible(document.visibilityState === 'visible')
     }
+    handleVisibilityChange()
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
   // Last updated timestamp state
-  const [lastRefresh, setLastRefresh] = useState<number>(() => Date.now())
   const [relativeTime, setRelativeTime] = useState('Just now')
   const [refreshSpin, setRefreshSpin] = useState(false)
 
@@ -107,60 +128,14 @@ export function LiveDashboard() {
 
   // Activity feed state
   const [activities, setActivities] = useState<Activity[]>(initialActivities)
-  const [activityIdCounter, setActivityIdCounter] = useState(5)
-
-  // Refresh dynamic relative time
-  useEffect(() => {
-    if (!isActive) return
-    const interval = setInterval(() => {
-      const diffSeconds = Math.floor((Date.now() - lastRefresh) / 1000)
-      if (diffSeconds < 10) {
-        setRelativeTime('Just now')
-      } else if (diffSeconds < 60) {
-        setRelativeTime(`${diffSeconds}s ago`)
-      } else {
-        setRelativeTime(`${Math.floor(diffSeconds / 60)} min ago`)
-      }
-    }, 5000)
-    return () => clearInterval(interval)
-  }, [lastRefresh, isActive])
-
-  // Random-walk for KPIs
-  useEffect(() => {
-    if (!isActive) return
-    const kpiInterval = setInterval(() => {
-      // Invoices Today random walk
-      if (Math.random() < 0.3) {
-        const change = Math.floor(Math.random() * 3) - 1 // -1, 0, +1
-        setInvoicesToday(prev => Math.max(0, prev + change))
-        setPulseInvoices(true)
-        setTimeout(() => setPulseInvoices(false), 600)
-      }
-      // Revenue random walk
-      if (Math.random() < 0.3) {
-        const change = (Math.random() * 0.2) - 0.1 // -0.1 to +0.1
-        setRevenue(prev => Math.max(0, parseFloat((prev + change).toFixed(1))))
-        setPulseRevenue(true)
-        setTimeout(() => setPulseRevenue(false), 600)
-      }
-      // Follow-ups random walk
-      if (Math.random() < 0.4) {
-        const change = Math.floor(Math.random() * 3) - 1
-        setFollowups(prev => Math.max(0, prev + change))
-        setPulseFollowups(true)
-        setTimeout(() => setPulseFollowups(false), 600)
-      }
-      // Weekly Revenue random walk
-      if (Math.random() < 0.3) {
-        const change = (Math.random() * 0.3) - 0.15
-        setWeekRevenue(prev => Math.max(0, parseFloat((prev + change).toFixed(1))))
-        setPulseWeekRevenue(true)
-        setTimeout(() => setPulseWeekRevenue(false), 600)
-      }
-    }, 2500)
-
-    return () => clearInterval(kpiInterval)
-  }, [isActive])
+  const triggerPulse = (setter: (value: boolean) => void) => {
+    setter(true)
+    const timer = setTimeout(() => {
+      pulseTimeouts.current.delete(timer)
+      setter(false)
+    }, 600)
+    pulseTimeouts.current.add(timer)
+  }
 
   // Random-walk for SVG Sparkline Chart
   const varyChartPoints = () => {
@@ -172,38 +147,76 @@ export function LiveDashboard() {
     )
   }
 
+  // Consolidated demo simulation loop (relative time, KPIs, sparkline, and activity feed)
   useEffect(() => {
     if (!isActive) return
-    const chartInterval = setInterval(varyChartPoints, 3000)
-    return () => clearInterval(chartInterval)
-  }, [isActive])
+    let tick = 0
+    const timer = setInterval(() => {
+      tick += 1
 
-  // Insert dummy activities
-  useEffect(() => {
-    if (!isActive) return
-    const activityInterval = setInterval(() => {
-      const dummy = dummyActivities[Math.floor(Math.random() * dummyActivities.length)]
-      const newAct: Activity = {
-        id: activityIdCounter,
-        icon: dummy.icon,
-        color: dummy.color,
-        before: dummy.before,
-        strong: dummy.strong,
-        after: dummy.after,
-        time: 'Just now',
-        desc: dummy.desc
+      // Relative time (every 2 ticks = 5s)
+      if (tick % 2 === 0) {
+        const now = Date.now()
+        const diffSeconds = Math.floor((now - (lastRefreshAt.current ?? now)) / 1000)
+        if (diffSeconds < 10) {
+          setRelativeTime('Just now')
+        } else if (diffSeconds < 60) {
+          setRelativeTime(`${diffSeconds}s ago`)
+        } else {
+          setRelativeTime(`${Math.floor(diffSeconds / 60)} min ago`)
+        }
       }
-      setActivityIdCounter(prev => prev + 1)
-      setActivities(prev => [newAct, ...prev.filter(activity => activity.strong !== newAct.strong)].slice(0, 4))
-    }, 8000)
 
-    return () => clearInterval(activityInterval)
-  }, [activityIdCounter, isActive])
+      // KPIs random walk (every 2.5s)
+      if (Math.random() < 0.3) {
+        const change = Math.floor(Math.random() * 3) - 1
+        setInvoicesToday(prev => Math.max(0, prev + change))
+        triggerPulse(setPulseInvoices)
+      }
+      if (Math.random() < 0.3) {
+        const change = (Math.random() * 0.2) - 0.1
+        setRevenue(prev => Math.max(0, parseFloat((prev + change).toFixed(1))))
+        triggerPulse(setPulseRevenue)
+      }
+      if (Math.random() < 0.4) {
+        const change = Math.floor(Math.random() * 3) - 1
+        setFollowups(prev => Math.max(0, prev + change))
+        triggerPulse(setPulseFollowups)
+      }
+      if (Math.random() < 0.3) {
+        const change = (Math.random() * 0.3) - 0.15
+        setWeekRevenue(prev => Math.max(0, parseFloat((prev + change).toFixed(1))))
+        triggerPulse(setPulseWeekRevenue)
+      }
+
+      // Sparkline chart (every 2.5s)
+      varyChartPoints()
+
+      // Dummy activity feed (every 3 ticks = 7.5s)
+      if (tick % 3 === 0) {
+        const dummy = dummyActivities[Math.floor(Math.random() * dummyActivities.length)]
+        const nextId = activityIdCounter.current
+        activityIdCounter.current += 1
+        const newAct: Activity = {
+          id: nextId,
+          icon: dummy.icon,
+          color: dummy.color,
+          before: dummy.before,
+          strong: dummy.strong,
+          after: dummy.after,
+          time: 'Just now',
+          desc: dummy.desc
+        }
+        setActivities(prev => [newAct, ...prev.filter(activity => activity.strong !== newAct.strong)].slice(0, 4))
+      }
+    }, 2500)
+
+    return () => clearInterval(timer)
+  }, [isActive])
 
   // Handle manual refresh button click
   const handleRefresh = () => {
-    setRefreshSpin(true)
-    setLastRefresh(Date.now())
+    lastRefreshAt.current = Date.now()
     setRelativeTime('Just now')
 
     // Vary values instantly
@@ -213,11 +226,14 @@ export function LiveDashboard() {
     setFollowups(prev => Math.max(0, prev + Math.floor(Math.random() * 3) - 1))
     setWeekRevenue(prev => Math.max(0, parseFloat((prev + (Math.random() * 0.3 - 0.15)).toFixed(1))))
 
-    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
-    refreshTimer.current = setTimeout(() => {
-      setRefreshSpin(false)
-      refreshTimer.current = null
-    }, 600)
+    if (!prefersReducedMotion) {
+      setRefreshSpin(true)
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+      refreshTimer.current = setTimeout(() => {
+        setRefreshSpin(false)
+        refreshTimer.current = null
+      }, 600)
+    }
   }
 
   const linePoints = chartPoints.map(({ x, y }) => `${x},${y}`).join(' ')
@@ -266,13 +282,13 @@ export function LiveDashboard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${paused ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-800'}`}>
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${paused ? 'bg-slate-500' : 'bg-emerald-600'}`} />
-                {paused ? 'Paused' : 'Live'}
+              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${autoPaused ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-800'}`}>
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${autoPaused ? 'bg-slate-500' : 'bg-emerald-600'}`} />
+                {prefersReducedMotion ? 'Paused (reduced motion)' : paused ? 'Paused' : 'Live'}
               </span>
-              <button type="button" onClick={() => setPaused(value => !value)} className={controlStyle}>
-                {paused ? <Play aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
-                {paused ? 'Resume' : 'Pause'}
+              <button type="button" disabled={prefersReducedMotion} onClick={() => setPaused(value => !value)} className={`${controlStyle} disabled:cursor-not-allowed disabled:opacity-60`}>
+                {autoPaused ? <Play aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
+                {autoPaused ? 'Resume' : 'Pause'}
               </button>
               <button type="button" onClick={handleRefresh} className={controlStyle}>
                 <RefreshCw aria-hidden="true" className={`size-3.5 motion-safe:transition-transform motion-safe:duration-500 ${refreshSpin ? 'motion-safe:rotate-180' : ''}`} />
@@ -349,7 +365,7 @@ export function LiveDashboard() {
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-100 bg-teal-50/60 p-2.5">
               <h4 className="basis-full px-1 text-sm font-bold text-teal-950 sm:basis-auto">Quick actions</h4>
               {quickActions.map(({ label, href, icon: Icon }) => (
-                <Link key={href} href={href} className={controlStyle}>
+                <Link key={href} href={href} prefetch={false} className={controlStyle}>
                   <Icon aria-hidden="true" className="size-3.5 text-teal-800" />
                   {label}
                   <ArrowUpRight aria-hidden="true" className="size-3 text-teal-800" />

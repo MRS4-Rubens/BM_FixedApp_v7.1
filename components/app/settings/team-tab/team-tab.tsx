@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Users, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -17,12 +17,14 @@ export interface TeamTabProps {
   onSwitchTab?: (tab: string) => void;
   businessName?: string;
   initialData?: TeamData | null;
+  isActive?: boolean;
 }
 
 export function TeamTab({
   onSwitchTab,
   businessName = 'your business',
   initialData = null,
+  isActive = true,
 }: TeamTabProps) {
   const router = useRouter();
   const [data, setData] = useState<TeamData | null>(initialData);
@@ -30,45 +32,38 @@ export function TeamTab({
   const [error, setError] = useState<string | null>(null);
   const [activeInviteResult, setActiveInviteResult] = useState<InviteLinkResult | null>(null);
   const [activeInviteRole, setActiveInviteRole] = useState<'staff' | 'accountant'>('staff');
+  const loadId = useRef(0);
 
   const fetchTeam = useCallback(async () => {
+    const requestId = ++loadId.current;
     setIsLoading(true);
     setError(null);
     try {
       const res = await getTeam({});
+      if (requestId !== loadId.current) return;
       if (res.success) {
         setData(res.data);
       } else {
         setError(res.error.message);
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load team data.');
+      if (requestId === loadId.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load team data.');
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === loadId.current) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!initialData) {
-      getTeam({}).then((res) => {
-        if (cancelled) return;
-        if (res.success) {
-          setData(res.data);
-        } else {
-          setError(res.error.message);
-        }
-        setIsLoading(false);
-      }).catch((err: unknown) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Failed to load team data.');
-        setIsLoading(false);
-      });
-    }
+    if (!isActive || initialData) return;
+    // Invite acceptance, expiry and plan changes can happen while this tab is hidden.
+    const start = setTimeout(() => void fetchTeam(), 0);
     return () => {
-      cancelled = true;
+      clearTimeout(start);
+      loadId.current += 1;
     };
-  }, [initialData]);
+  }, [fetchTeam, initialData, isActive]);
 
   const handleMutationSuccess = useCallback(async () => {
     await fetchTeam();
@@ -97,7 +92,7 @@ export function TeamTab({
     );
   }
 
-  if (error && !data) {
+  if (error) {
     return (
       <div className="rounded-xl border border-destructive/20 bg-destructive/10 p-6 text-center space-y-3">
         <AlertCircle className="size-8 text-destructive mx-auto" />

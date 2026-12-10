@@ -91,18 +91,23 @@ describe('P3-WRAPUP Guard Tests', () => {
     expect(occurrences.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('3. All 6 PDF download sites invoke openSignedPdf', () => {
+  it('3. All PDF download sites invoke openSignedPdf', () => {
     const clientPath = path.resolve(ROOT_DIR, 'app/(app)/invoices/client.tsx');
+    const cnListPath = path.resolve(ROOT_DIR, 'components/app/credit-notes/credit-notes-list.tsx');
     const invoiceDetailPath = path.resolve(ROOT_DIR, 'components/app/invoices/invoice-detail.tsx');
     const creditNoteDetailPath = path.resolve(ROOT_DIR, 'components/app/credit-notes/credit-note-detail.tsx');
 
     const clientSrc = fs.readFileSync(clientPath, 'utf-8');
+    const cnListSrc = fs.readFileSync(cnListPath, 'utf-8');
     const invoiceDetailSrc = fs.readFileSync(invoiceDetailPath, 'utf-8');
     const creditNoteDetailSrc = fs.readFileSync(creditNoteDetailPath, 'utf-8');
 
-    // 4 in client.tsx
+    // 2 in invoices/client.tsx (desktop + mobile invoice rows) + 1 shared handler in credit-notes-list.tsx
     const clientMatches = clientSrc.match(/openSignedPdf\s*\(/g) || [];
-    expect(clientMatches.length).toBe(4);
+    expect(clientMatches.length).toBe(2);
+
+    const cnListMatches = cnListSrc.match(/openSignedPdf\s*\(/g) || [];
+    expect(cnListMatches.length).toBe(1);
 
     // 1 in invoice-detail.tsx
     const invMatches = invoiceDetailSrc.match(/openSignedPdf\s*\(/g) || [];

@@ -1,22 +1,9 @@
-'use client'
+import { redirectToAuthModal, type AuthRedirectSearchParams } from '@/lib/auth/auth-redirect';
 
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-
-export default function LoginPage() {
-  const router = useRouter()
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    params.set('auth', 'login')
-    router.replace(`/?${params.toString()}`)
-  }, [router])
-
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="text-sm text-muted-foreground animate-pulse font-sans">
-        Redirecting to login...
-      </div>
-    </div>
-  )
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams?: Promise<AuthRedirectSearchParams>;
+}) {
+  await redirectToAuthModal('login', searchParams);
 }

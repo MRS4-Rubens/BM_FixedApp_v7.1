@@ -54,7 +54,7 @@ export function DesktopSidebar({
       {/* Brand Header */}
       <div
         className={cn(
-          'brand flex items-center border-b border-border/40 transition-all duration-300 relative z-10',
+          'brand flex items-center border-b border-border/40 transition-colors duration-200 relative z-10',
           isCollapsed ? 'justify-center px-2 py-3.5' : 'px-3.5 py-3.5 gap-2',
         )}
       >
@@ -69,7 +69,7 @@ export function DesktopSidebar({
       <nav
         id={navigationId}
         className={cn(
-          'min-h-0 flex-1 overflow-y-auto pb-3 transition-all duration-300 relative z-10',
+          'min-h-0 flex-1 overflow-y-auto pb-3 transition-opacity duration-200 relative z-10',
           isCollapsed ? 'px-3 space-y-1' : 'px-3 space-y-0.5',
         )}
       >

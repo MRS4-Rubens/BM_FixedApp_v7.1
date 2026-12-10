@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { invoices, invoiceLineItems, creditNotes, creditNoteLineItems } from '@/lib/db/schema';
 import { buildArchivalHtml, ArchivalDocumentError } from '@/lib/pdf/archival-document';
+import type { PreloadedCreditNoteRow, PreloadedInvoiceRow } from '@/lib/pdf/archival-document';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let invoiceStore: any[] = [];
@@ -10,12 +11,14 @@ let invoiceLineItemsStore: any[] = [];
 let creditNoteStore: any[] = [];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let creditNoteLineItemsStore: any[] = [];
+const queriedTables: unknown[] = [];
 
 vi.mock('@/lib/db/client', () => ({
   db: {
     select: () => ({
       from: (table: unknown) => ({
         where: () => {
+          queriedTables.push(table);
           const resolveTable = () => {
             if (table === invoices) return invoiceStore;
             if (table === invoiceLineItems) return invoiceLineItemsStore;
@@ -202,12 +205,35 @@ const SAMPLE_CREDIT_NOTE_LINE_ITEMS = [
 describe('buildArchivalHtml', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    queriedTables.length = 0;
     invoiceStore = [{ ...SAMPLE_INVOICE }];
     invoiceLineItemsStore = [...SAMPLE_INVOICE_LINE_ITEMS];
     creditNoteStore = [{ ...SAMPLE_CREDIT_NOTE }];
     creditNoteLineItemsStore = [...SAMPLE_CREDIT_NOTE_LINE_ITEMS];
     mockLoadLogoDataUri.mockResolvedValue('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
     mockLoadSignatureDataUri.mockResolvedValue('data:image/png;base64,mockSignatureDataUri');
+  });
+
+  it('reuses the claimed invoice row and renders identical HTML with one fewer document query', async () => {
+    const id = SAMPLE_INVOICE.id;
+    const original = await buildArchivalHtml('invoice', id);
+    expect(queriedTables).toEqual([invoices, invoiceLineItems]);
+    queriedTables.length = 0;
+
+    const preloaded = await buildArchivalHtml('invoice', id, invoiceStore[0] as PreloadedInvoiceRow);
+    expect(preloaded).toEqual(original);
+    expect(queriedTables).toEqual([invoiceLineItems]);
+  });
+
+  it('reuses the claimed credit note row while still reading its original invoice and ordered lines', async () => {
+    const id = SAMPLE_CREDIT_NOTE.id;
+    const original = await buildArchivalHtml('credit_note', id);
+    expect(queriedTables).toEqual([creditNotes, invoices, creditNoteLineItems]);
+    queriedTables.length = 0;
+
+    const preloaded = await buildArchivalHtml('credit_note', id, creditNoteStore[0] as PreloadedCreditNoteRow);
+    expect(preloaded).toEqual(original);
+    expect(queriedTables).toEqual([invoices, creditNoteLineItems]);
   });
 
   it('Case 7: passes signature_data_uri when the snapshot key exists and null when it does not', async () => {

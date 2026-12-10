@@ -2,9 +2,11 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, CheckCircle, CornerDownRight, Save } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle, CornerDownRight, Loader2, Save, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { deleteCreditNoteDraft } from '@/lib/actions/credit-notes/delete-credit-note-draft';
 import { finalizeCreditNote } from '@/lib/actions/credit-notes/finalize-credit-note';
 import { saveCreditNoteDraft } from '@/lib/actions/credit-notes/save-credit-note-draft';
 import {
@@ -75,6 +77,20 @@ interface CreditNoteFormProps {
   existingCreditNoteId?: string;
   initialReason?: CreditNoteReasonCode;
   initialNotes?: string;
+  initialLines?: ReadonlyArray<{ originalLineItemId: string; quantity: number }>;
+}
+
+function buildInitialSelection(
+  initialLines?: ReadonlyArray<{ originalLineItemId: string; quantity: number }>,
+): CreditSelection {
+  if (!initialLines || initialLines.length === 0) return EMPTY_SELECTION;
+  const quantities: Record<string, number> = {};
+  for (const line of initialLines) {
+    if (line.quantity > 0) {
+      quantities[line.originalLineItemId] = line.quantity;
+    }
+  }
+  return { quantities };
 }
 
 const NOTHING_SELECTED_MESSAGE = 'Tick at least one item and enter a credit quantity greater than 0.';
@@ -93,6 +109,7 @@ export function CreditNoteForm({
   existingCreditNoteId,
   initialReason = '01-sales-return',
   initialNotes = '',
+  initialLines,
 }: CreditNoteFormProps) {
   const router = useRouter();
   const isOwner = useIsOwner();
@@ -113,12 +130,15 @@ export function CreditNoteForm({
   );
   const lineById = (id: string): SelectableLine | undefined => selectableLines.find((l) => l.id === id);
 
-  // Nothing is credited until an item is ticked (see lib/credit-notes/selection.ts).
-  const [selection, setSelection] = useState<CreditSelection>(EMPTY_SELECTION);
+  // Nothing is credited until an item is ticked (unless editing a saved draft with initialLines).
+  const [selection, setSelection] = useState<CreditSelection>(() => buildInitialSelection(initialLines));
   const allState = selectAllState(selection, selectableLines);
   const anySelectable = selectableLines.some(isSelectable);
 
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<'draft' | 'finalize' | 'delete' | null>(null);
+  const mutationPending = isPending || pendingAction === 'delete';
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | undefined>(existingCreditNoteId);
 
@@ -196,6 +216,15 @@ export function CreditNoteForm({
 
   const displayedError = errorMessage ?? (preview.ok ? null : preview.message);
 
+  const lineCreditByOriginalId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!preview.ok) return map;
+    for (const line of preview.lines) {
+      map.set(line.originalLineItemId, line.lineTotalPaise);
+    }
+    return map;
+  }, [preview]);
+
   const handleSave = (shouldFinalize: boolean): void => {
     setErrorMessage(null);
 
@@ -214,6 +243,7 @@ export function CreditNoteForm({
       return;
     }
 
+    setPendingAction(shouldFinalize ? 'finalize' : 'draft');
     startTransition(async () => {
       try {
         const draftRes = await saveCreditNoteDraft({
@@ -245,8 +275,28 @@ export function CreditNoteForm({
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'An unexpected error occurred.';
         setErrorMessage(message);
+      } finally {
+        setPendingAction(null);
       }
     });
+  };
+
+  const handleConfirmDeleteDraft = async (): Promise<void> => {
+    if (!draftId) return;
+    setErrorMessage(null);
+    setPendingAction('delete');
+    try {
+      const res = await deleteCreditNoteDraft({ id: draftId });
+      if (res.success) {
+        router.push(`/invoices/${originalInvoice.id}`);
+      } else {
+        setErrorMessage(res.error.message);
+      }
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to delete credit note draft.');
+    } finally {
+      setPendingAction(null);
+    }
   };
 
   return (
@@ -280,25 +330,64 @@ export function CreditNoteForm({
         <div className="flex items-center gap-2.5">
           {canEdit ? (
             <>
+              {existingCreditNoteId && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={mutationPending}
+                  onClick={() => setDeleteConfirmOpen(true)}
+                  className="h-9 px-3.5 flex items-center gap-2 text-sm font-medium shadow-xs"
+                >
+                  {pendingAction === 'delete' ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="size-4" />
+                      Discard Draft
+                    </>
+                  )}
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
-                disabled={isPending || !preview.ok}
+                disabled={mutationPending || !preview.ok}
                 onClick={() => handleSave(false)}
                 className="h-9 px-3.5 flex items-center gap-2 text-sm font-medium shadow-xs"
               >
-                <Save className="size-4 text-muted-foreground" />
-                Save as Draft
+                {isPending && pendingAction === 'draft' ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    Saving Draft...
+                  </>
+                ) : (
+                  <>
+                    <Save className="size-4 text-muted-foreground" />
+                    Save as Draft
+                  </>
+                )}
               </Button>
               {isOwner ? (
                 <Button
                   type="button"
-                  disabled={isPending || !preview.ok}
+                  disabled={mutationPending || !preview.ok}
                   onClick={() => handleSave(true)}
                   className="btn-shine-red h-9 px-4 flex items-center gap-2 text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors"
                 >
-                  <CheckCircle className="size-4" />
-                  Finalize & Issue
+                  {isPending && pendingAction === 'finalize' ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Finalizing...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      Finalize & Issue
+                    </>
+                  )}
                 </Button>
               ) : (
                 <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
@@ -418,19 +507,21 @@ export function CreditNoteForm({
             </p>
           </div>
 
-          <div>
-            <label className="text-[13px] font-semibold text-foreground block mb-1">Internal Notes / Remarks</label>
-            <input
-              type="text"
-              placeholder="e.g. 2 pens returned due to leaking ink, cash refunded"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full h-9 px-3 py-1.5 text-[15px] border border-border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition-colors"
-            />
-            <p className="text-[12px] text-muted-foreground mt-[3px]">
-              Internal reference notes recorded with this credit note.
-            </p>
-          </div>
+          {!existingCreditNoteId && (
+            <div>
+              <label className="text-[13px] font-semibold text-foreground block mb-1">Internal Notes / Remarks</label>
+              <input
+                type="text"
+                placeholder="e.g. 2 pens returned due to leaking ink, cash refunded"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full h-9 px-3 py-1.5 text-[15px] border border-border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition-colors"
+              />
+              <p className="text-[12px] text-muted-foreground mt-[3px]">
+                Internal reference notes recorded with this credit note.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -493,9 +584,7 @@ export function CreditNoteForm({
                     remMilli,
                   ),
                 );
-                const lineCreditPaise = preview.ok
-                  ? preview.lines.find((l) => l.originalLineItemId === id)?.lineTotalPaise ?? 0
-                  : 0;
+                const lineCreditPaise = lineCreditByOriginalId.get(id) ?? 0;
                 const lineCreditRupees = lineCreditPaise / 100;
                 const rateRupees = item.original.unitPricePaise / 100;
                 const taxPercent = Number(item.original.taxRatePercentage);
@@ -685,6 +774,19 @@ export function CreditNoteForm({
           </div>
         </div>
       </div>
+
+      {existingCreditNoteId && (
+        <ConfirmDialog
+          open={deleteConfirmOpen}
+          onOpenChange={setDeleteConfirmOpen}
+          title="Discard Draft Credit Note?"
+          tone="destructive"
+          icon={Trash2}
+          description="Are you sure you want to permanently discard this draft credit note? This action cannot be undone."
+          confirmLabel="Discard Draft"
+          onConfirm={handleConfirmDeleteDraft}
+        />
+      )}
     </div>
   );
 }

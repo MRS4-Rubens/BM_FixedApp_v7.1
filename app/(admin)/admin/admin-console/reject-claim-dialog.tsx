@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type TransitionStartFunction } from 'react';
-import { useRouter } from 'next/navigation';
 import { Dialog } from '@base-ui/react/dialog';
 import { ModalHeader } from '@/components/ui/modal-header';
 import { XCircle, Loader2 } from 'lucide-react';
@@ -23,7 +22,6 @@ export function RejectClaimDialog({
   isPending,
   startTransition,
 }: RejectClaimDialogProps) {
-  const router = useRouter();
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
 
@@ -49,7 +47,6 @@ export function RejectClaimDialog({
 
       if (result.success) {
         handleClose();
-        router.refresh();
       } else {
         setRejectError(result.error?.message || 'Failed to reject claim.');
       }

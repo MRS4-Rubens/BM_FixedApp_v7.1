@@ -31,6 +31,7 @@ import type { AppRole } from '@/lib/auth/rbac';
 
 interface SettingsClientProps {
   accountId: string;
+  businessId: string | null;
   business: CurrentBusiness | null;
   activePaymentReference?: string | null;
   currentFyLabel: string;
@@ -104,7 +105,23 @@ const NAV_ICONS: Record<NavItem, LucideIcon> = {
   General: SlidersHorizontal,
 };
 
-export function SettingsClient({
+export function SettingsClient(props: SettingsClientProps) {
+  const { businessId } = props;
+  const [scope, setScope] = useState({ businessId, revision: 0 });
+
+  if (scope.businessId !== businessId) {
+    // The first profile save links a business while its form is still showing the celebration.
+    // A change away from an established business must clear the previous business's local state.
+    setScope({
+      businessId,
+      revision: scope.businessId === null ? scope.revision : scope.revision + 1,
+    });
+  }
+
+  return <SettingsContent key={scope.revision} {...props} />;
+}
+
+function SettingsContent({
   accountId,
   business,
   activePaymentReference,
@@ -159,6 +176,9 @@ export function SettingsClient({
   };
 
   const [active, setActiveTab] = useState<NavItem>(resolveInitialTab);
+  const [visitedTabs, setVisitedTabs] = useState<Partial<Record<NavItem, true>>>(() => ({
+    [resolveInitialTab()]: true,
+  }));
   const contentRef = useRef<HTMLDivElement>(null);
   const [tabSaveStatuses, setTabSaveStatuses] = useState<Partial<Record<NavItem, TabSaveStatus>>>({});
   const { dirty, saveState } = tabSaveStatuses[active] ?? INITIAL_SAVE_STATUS;
@@ -174,6 +194,7 @@ export function SettingsClient({
     if (tab === active) return;
     // The form unmounts, but its in-flight save or last error belongs to this tab.
     if (dirty) updateSaveStatus(active, (status) => ({ ...status, dirty: false }));
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
     setActiveTab(tab);
     // The panel stays in view while scrolling, so a newly opened section must start at its top.
     requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: 'start' }));
@@ -256,12 +277,15 @@ export function SettingsClient({
             />
           )}
 
-          {/* -- USERS & ROLES TAB ------------------------------------------- */}
-          {active === 'Users & Roles' && (
-            <TeamTab
-              onSwitchTab={(tab) => setActive(tab as NavItem)}
-              businessName={business?.trade_name || business?.legal_name || 'your business'}
-            />
+          {/* -- USERS & ROLES TAB (keep the view mounted and refresh live team data on return) -- */}
+          {isOwner && (active === 'Users & Roles' || visitedTabs['Users & Roles']) && (
+            <div className={active === 'Users & Roles' ? undefined : 'hidden'} aria-hidden={active !== 'Users & Roles'}>
+              <TeamTab
+                isActive={active === 'Users & Roles'}
+                onSwitchTab={(tab) => setActive(tab as NavItem)}
+                businessName={business?.trade_name || business?.legal_name || 'your business'}
+              />
+            </div>
           )}
 
           {/* -- GENERAL TAB ------------------------------------------------- */}
@@ -286,8 +310,12 @@ export function SettingsClient({
           {/* -- USER FEEDBACK TAB ------------------------------------------- */}
           {active === 'User Feedback' && <UserFeedbackForm key={accountId} accountId={accountId} />}
 
-          {/* -- NOTIFICATIONS TAB (feature C): every role manages their own e-mail choices -- */}
-          {active === 'Notifications' && <NotificationsTab />}
+          {/* -- NOTIFICATIONS TAB (kept mounted once visited to avoid re-fetching) --- */}
+          {(active === 'Notifications' || visitedTabs.Notifications) && (
+            <div className={active === 'Notifications' ? undefined : 'hidden'} aria-hidden={active !== 'Notifications'}>
+              <NotificationsTab registrationType={business?.registration_type ?? null} />
+            </div>
+          )}
         </div>
 
         <SettingsSidePanel

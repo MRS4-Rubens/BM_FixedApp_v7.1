@@ -14,6 +14,7 @@ vi.mock('@/components/app/current-user-role', () => ({
   useCanEdit: () => true,
 }));
 vi.mock('@/lib/actions/credit-notes/finalize-credit-note', () => ({ finalizeCreditNote: vi.fn() }));
+vi.mock('@/lib/actions/credit-notes/delete-credit-note-draft', () => ({ deleteCreditNoteDraft: vi.fn() }));
 vi.mock('@/lib/actions/credit-notes/save-credit-note-draft', () => ({ saveCreditNoteDraft: vi.fn() }));
 
 const savedId = 'saved-draft';

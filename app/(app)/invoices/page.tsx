@@ -1,11 +1,30 @@
 import { redirect } from 'next/navigation';
-import { listInvoices } from '@/lib/actions/invoices/list-invoices';
-import { listCreditNotes } from '@/lib/actions/credit-notes/list-credit-notes';
+import { getInvoicesTabCount, listInvoices, type InvoiceListItem } from '@/lib/actions/invoices/list-invoices';
+import { getCreditNotesTabCount, listCreditNotes, type CreditNoteListItem } from '@/lib/actions/credit-notes/list-credit-notes';
+import type { Page } from '@/lib/pagination/keyset';
 import { InvoicesClient } from './client';
 import { getCurrentAppUser } from '@/lib/auth/session';
 import { getCurrentBusiness } from '@/lib/auth/current-business';
 import { parseInvoiceListParams, type RawSearchParams } from '@/lib/invoices/list-params';
 import { buildListHref } from '@/lib/pagination/url';
+
+function emptyTabPage<T>(totalCount: number): Page<T> {
+  return {
+    items: [],
+    pageInfo: {
+      hasNext: false,
+      hasPrevious: false,
+      nextCursor: null,
+      previousCursor: null,
+      hasNextPage: false,
+      hasPreviousPage: false,
+      startCursor: null,
+      endCursor: null,
+    },
+    total: totalCount,
+    totalCount,
+  };
+}
 
 export default async function InvoicesPage({
   searchParams,
@@ -25,59 +44,79 @@ export default async function InvoicesPage({
 
   const isActiveInvoices = params.tab === 'invoices';
 
-  const [invoicesResult, cnResult] = await Promise.all([
-    listInvoices(
-      isActiveInvoices
-        ? {
-            q: params.q ?? undefined,
-            month: params.month,
-            year: params.year,
-            status: params.status,
-            limit: params.size,
-            after: params.after,
-            before: params.before,
-          }
-        : {
-            month: params.month,
-            year: params.year,
-            limit: 10,
-          }
-    ),
-    listCreditNotes(
-      !isActiveInvoices
-        ? {
-            q: params.q ?? undefined,
-            month: params.month,
-            year: params.year,
-            limit: params.size,
-            after: params.after,
-            before: params.before,
-          }
-        : {
-            month: params.month,
-            year: params.year,
-            limit: 10,
-          }
-    ),
-  ]);
+  let invoicesPageData: Page<InvoiceListItem>;
+  let cnPageData: Page<CreditNoteListItem>;
 
-  if (!invoicesResult.success) {
-    if (invoicesResult.error.code === 'UNAUTHORIZED') {
-      redirect('/login');
-    }
-    return <div className="p-4 text-destructive">Failed to load invoices.</div>;
-  }
+  if (isActiveInvoices) {
+    const [invoicesResult, cnCountResult] = await Promise.all([
+      listInvoices({
+        q: params.q ?? undefined,
+        month: params.month,
+        year: params.year,
+        status: params.status,
+        limit: params.size,
+        after: params.after,
+        before: params.before,
+      }),
+      getCreditNotesTabCount({
+        month: params.month,
+        year: params.year,
+      }),
+    ]);
 
-  if (!cnResult.success) {
-    if (cnResult.error.code === 'UNAUTHORIZED') {
-      redirect('/login');
+    if (!invoicesResult.success) {
+      if (invoicesResult.error.code === 'UNAUTHORIZED') {
+        redirect('/login');
+      }
+      return <div className="p-4 text-destructive">Failed to load invoices.</div>;
     }
-    return <div className="p-4 text-destructive">Failed to load credit notes.</div>;
+
+    if (!cnCountResult.success) {
+      if (cnCountResult.error.code === 'UNAUTHORIZED') {
+        redirect('/login');
+      }
+      return <div className="p-4 text-destructive">Failed to load credit notes.</div>;
+    }
+
+    invoicesPageData = invoicesResult.data;
+    cnPageData = emptyTabPage<CreditNoteListItem>(cnCountResult.data);
+  } else {
+    const [invoicesCountResult, cnResult] = await Promise.all([
+      getInvoicesTabCount({
+        month: params.month,
+        year: params.year,
+      }),
+      listCreditNotes({
+        q: params.q ?? undefined,
+        month: params.month,
+        year: params.year,
+        limit: params.size,
+        after: params.after,
+        before: params.before,
+      }),
+    ]);
+
+    if (!invoicesCountResult.success) {
+      if (invoicesCountResult.error.code === 'UNAUTHORIZED') {
+        redirect('/login');
+      }
+      return <div className="p-4 text-destructive">Failed to load invoices.</div>;
+    }
+
+    if (!cnResult.success) {
+      if (cnResult.error.code === 'UNAUTHORIZED') {
+        redirect('/login');
+      }
+      return <div className="p-4 text-destructive">Failed to load credit notes.</div>;
+    }
+
+    invoicesPageData = emptyTabPage<InvoiceListItem>(invoicesCountResult.data);
+    cnPageData = cnResult.data;
   }
 
   const activePageInfo = isActiveInvoices
-    ? invoicesResult.data.pageInfo
-    : cnResult.data.pageInfo;
+    ? invoicesPageData.pageInfo
+    : cnPageData.pageInfo;
 
   const baseFilterParams = {
     tab: params.tab,
@@ -99,8 +138,8 @@ export default async function InvoicesPage({
 
   return (
     <InvoicesClient
-      invoicesPage={invoicesResult.data}
-      creditNotesPage={cnResult.data}
+      invoicesPage={invoicesPageData}
+      creditNotesPage={cnPageData}
       businessStateCode={businessStateCode}
       activeTab={params.tab}
       previousHref={previousHref}

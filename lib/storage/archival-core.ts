@@ -4,7 +4,11 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '@/lib/db/client';
 import { invoices, creditNotes, financialYears } from '@/lib/db/schema';
 import { isEnvConfigError } from '@/lib/env';
-import { buildArchivalHtml } from '@/lib/pdf/archival-document';
+import {
+  buildArchivalHtml,
+  type PreloadedCreditNoteRow,
+  type PreloadedInvoiceRow,
+} from '@/lib/pdf/archival-document';
 import { PdfRenderError, renderHtmlToPdfBuffer } from '@/lib/pdf/html-to-pdf-provider';
 import { deleteFileFromStorage, uploadFileToStorage } from '@/lib/storage/idrive';
 import { logError } from '@/lib/actions/_shared/logger';
@@ -60,25 +64,23 @@ function alertArchivalExhausted(kind: ArchivalKind, id: string, attempts: number
   });
 }
 
-interface DocumentContext {
-  readonly businessId: string;
-  readonly financialYearId: string;
-}
+type LoadedDocument =
+  | { readonly kind: 'invoice'; readonly row: PreloadedInvoiceRow }
+  | { readonly kind: 'credit_note'; readonly row: PreloadedCreditNoteRow };
 
-async function loadDocumentContext(kind: ArchivalKind, { id, businessId }: ClaimedDocument): Promise<DocumentContext | null> {
+async function loadDocumentRow(kind: ArchivalKind, { id, businessId }: ClaimedDocument): Promise<LoadedDocument | null> {
   if (kind === 'invoice') {
     const rows = await db
-      .select({ businessId: invoices.business_id, financialYearId: invoices.financial_year_id })
+      .select()
       .from(invoices)
       .where(and(eq(invoices.id, id), eq(invoices.business_id, businessId)));
-    return rows[0] ?? null;
-  } else {
-    const rows = await db
-      .select({ businessId: creditNotes.business_id, financialYearId: creditNotes.financial_year_id })
-      .from(creditNotes)
-      .where(and(eq(creditNotes.id, id), eq(creditNotes.business_id, businessId)));
-    return rows[0] ?? null;
+    return rows[0] ? { kind: 'invoice', row: rows[0] } : null;
   }
+  const rows = await db
+    .select()
+    .from(creditNotes)
+    .where(and(eq(creditNotes.id, id), eq(creditNotes.business_id, businessId)));
+  return rows[0] ? { kind: 'credit_note', row: rows[0] } : null;
 }
 
 async function loadFinancialYearLabel(financialYearId: string): Promise<string | null> {
@@ -99,17 +101,22 @@ export async function archiveClaimedDocument(
 ): Promise<ArchivalResult> {
   const { id, attempts } = claim;
   try {
-    const doc = await loadDocumentContext(kind, claim);
-    if (!doc) {
+    const loaded = await loadDocumentRow(kind, claim);
+    if (!loaded) {
       throw new Error(`${kind === 'invoice' ? 'Invoice' : 'Credit note'} not found`);
     }
+    const doc = {
+      businessId: loaded.row.business_id,
+      financialYearId: loaded.row.financial_year_id,
+    };
 
-    const fyLabel = await loadFinancialYearLabel(doc.financialYearId);
+    const [fyLabel, { html }] = await Promise.all([
+      loadFinancialYearLabel(doc.financialYearId),
+      buildArchivalHtml(kind, id, loaded.row),
+    ]);
     if (!fyLabel) {
       throw new Error('Financial year not found');
     }
-
-    const { html } = await buildArchivalHtml(kind, id);
     const pdfBuffer = await renderHtmlToPdfBuffer(html, {
       // SVC-04: bound the renewal wait. A confirmed lost claim does not enter the renderer.
       onTurn: async () => {

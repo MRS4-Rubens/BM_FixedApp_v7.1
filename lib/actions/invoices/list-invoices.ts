@@ -48,6 +48,44 @@ export interface InvoiceListItem {
   readonly place_of_supply_state_code: string | null;
 }
 
+function buildInvoicePeriodCondition(monthInput: number | undefined, yearInput: number | undefined, now: Date) {
+  const defaults = defaultListPeriod(now);
+  const month = monthInput ?? defaults.month;
+  const year = yearInput ?? defaults.year;
+  const period = resolveListPeriod({ month, year }, now);
+  if (period.isCurrentMonth) {
+    return or(
+      and(gte(invoices.invoice_date, period.startDate), lte(invoices.invoice_date, period.endDate)),
+      isNull(invoices.invoice_date),
+    )!;
+  }
+  return and(gte(invoices.invoice_date, period.startDate), lte(invoices.invoice_date, period.endDate))!;
+}
+
+const invoiceTabCountSchema = z
+  .object({
+    month: z.number().int().min(1).max(12).optional(),
+    year: z.number().int().min(2017).max(2100).optional(),
+  })
+  .strict();
+
+/** Lightweight count-only action for the inactive /invoices tab badge. */
+export const getInvoicesTabCount = createAuthenticatedAction(
+  invoiceTabCountSchema,
+  async (input, context): Promise<number> => {
+    const businessId = context.appUser.business_id;
+    if (!businessId) return 0;
+    const periodCondition = buildInvoicePeriodCondition(input.month, input.year, new Date());
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(invoices)
+      .where(and(eq(invoices.business_id, businessId), periodCondition));
+    return row?.count ?? 0;
+  },
+  'get-invoices-tab-count',
+  { rateLimit: false },
+);
+
 export const listInvoices = createAuthenticatedAction(
   listInvoicesSchema,
   async (input, context): Promise<Page<InvoiceListItem>> => {
@@ -71,27 +109,12 @@ export const listInvoices = createAuthenticatedAction(
     }
 
     const now = new Date();
-    const defaults = defaultListPeriod(now);
-    const month = input.month ?? defaults.month;
-    const year = input.year ?? defaults.year;
-    const period = resolveListPeriod({ month, year }, now);
     const todayIso = formatIstDateAsIso(now);
 
-    const baseFilterConditions = [eq(invoices.business_id, businessId)];
-
-    // 1. Period filter (undated drafts included in current month only)
-    if (period.isCurrentMonth) {
-      baseFilterConditions.push(
-        or(
-          and(gte(invoices.invoice_date, period.startDate), lte(invoices.invoice_date, period.endDate)),
-          isNull(invoices.invoice_date),
-        )!,
-      );
-    } else {
-      baseFilterConditions.push(
-        and(gte(invoices.invoice_date, period.startDate), lte(invoices.invoice_date, period.endDate))!,
-      );
-    }
+    const baseFilterConditions = [
+      eq(invoices.business_id, businessId),
+      buildInvoicePeriodCondition(input.month, input.year, now),
+    ];
 
     // 2. Search filter
     const normalizedQ = normalizeSearchTerm(input.q);

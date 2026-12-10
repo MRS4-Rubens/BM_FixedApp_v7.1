@@ -1,9 +1,6 @@
-'use client'
-
 import Link from 'next/link'
 import { ArrowRight, Check, FileText, Megaphone, Play } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useAuthModal } from '@/components/auth/auth-modal-context'
+import { AuthTriggerButton } from '@/components/auth/trigger-button'
 
 const benefits = ['Free forever plan', 'No credit card', 'Setup in 5 minutes']
 // Product facts only (never usage numbers we cannot prove). Each one is checked by
@@ -16,54 +13,17 @@ const productFacts = [
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600'
 
 function ProductFacts() {
-  const strip = useRef<HTMLDivElement>(null)
-  const [progress, setProgress] = useState(1)
-
-  useEffect(() => {
-    const element = strip.current
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
-    if (!element || motion.matches || !('IntersectionObserver' in window)) return
-
-    let frame = 0
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
-      observer.disconnect()
-      if (motion.matches) return
-
-      const start = performance.now()
-      setProgress(0)
-      function animate(now: number) {
-        const elapsed = Math.min((now - start) / 1500, 1)
-        setProgress(motion.matches ? 1 : 1 - (1 - elapsed) ** 3)
-        if (!motion.matches && elapsed < 1) frame = requestAnimationFrame(animate)
-      }
-      frame = requestAnimationFrame(animate)
-    }, { threshold: 0.1 })
-    observer.observe(element)
-
-    return () => {
-      observer.disconnect()
-      cancelAnimationFrame(frame)
-    }
-  }, [])
-
   return (
-    <div ref={strip} className="mt-4 max-w-lg rounded-xl border border-stone-200 bg-white/80">
+    <div className="mt-4 max-w-lg rounded-xl border border-stone-200 bg-white/80">
       <dl className="grid grid-cols-3 divide-x divide-stone-200 py-3">
-        {productFacts.map(({ target, prefix, label, color }) => {
-          // Whole numbers only, so the count-up never shows odd in-between values.
-          const current = Math.round(target * progress)
-
-          return (
-            <div key={label} className="flex flex-col gap-1 px-1 text-center">
-              <dt className="text-sm leading-tight font-medium text-slate-700">{label}</dt>
-              <dd className={`order-first whitespace-nowrap text-[clamp(1rem,5vw,1.875rem)] leading-none font-bold tracking-tight tabular-nums ${color}`}>
-                <span aria-hidden="true">{prefix}{current}</span>
-                <span className="sr-only">{prefix}{target}</span>
-              </dd>
-            </div>
-          )
-        })}
+        {productFacts.map(({ target, prefix, label, color }) => (
+          <div key={label} className="flex flex-col gap-1 px-1 text-center">
+            <dt className="text-sm leading-tight font-medium text-slate-700">{label}</dt>
+            <dd className={`order-first whitespace-nowrap text-[clamp(1rem,5vw,1.875rem)] leading-none font-bold tracking-tight tabular-nums ${color}`}>
+              {prefix}{target}
+            </dd>
+          </div>
+        ))}
       </dl>
     </div>
   )
@@ -153,8 +113,6 @@ function InvoicePreview() {
 }
 
 export function HeroSection() {
-  const { openSignup } = useAuthModal()
-
   return (
     <section className="bg-[radial-gradient(ellipse_at_top_left,#f5eadc_0%,#fcfaf6_70%)] px-5 pb-7 pt-24 sm:px-8 sm:pb-8 sm:pt-26">
       <div className="mx-auto mb-4 flex max-w-6xl justify-center sm:mb-5">
@@ -185,14 +143,13 @@ export function HeroSection() {
           </p>
 
           <div className="mt-4 flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              onClick={openSignup}
+            <AuthTriggerButton
+              mode="signup"
               className={`btn-shine-indigo inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-indigo-700 px-4 text-base font-semibold text-white shadow-sm transition-colors hover:bg-indigo-800 ${focusRing}`}
             >
               Start free
               <ArrowRight aria-hidden="true" className="size-4" />
-            </button>
+            </AuthTriggerButton>
             <Link
               href="#dashboard"
               className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-base font-semibold text-slate-800 transition-colors hover:border-teal-200 hover:bg-teal-50 ${focusRing}`}

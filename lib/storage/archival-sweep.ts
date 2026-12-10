@@ -37,11 +37,12 @@ export async function runArchivalSweep(
 
   while (now() < deadline) {
     let kind: ArchivalKind = 'invoice';
+    // A previous empty result may have skipped a locked or leased invoice.
     let batch = await claimBatch(db, kind, ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.invoice);
 
     if (batch.length === 0) {
       kind = 'credit_note';
-      batch = await claimBatch(db, kind, ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.credit_note);
+      batch = await claimBatch(db, 'credit_note', ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.credit_note);
     }
 
     if (batch.length === 0) {
@@ -74,8 +75,10 @@ export async function runArchivalSweep(
     }
   }
 
-  const exhaustedInvoices = await countExhausted(db, 'invoice');
-  const exhaustedCreditNotes = await countExhausted(db, 'credit_note');
+  const [exhaustedInvoices, exhaustedCreditNotes] = await Promise.all([
+    countExhausted(db, 'invoice'),
+    countExhausted(db, 'credit_note'),
+  ]);
 
   if (exhaustedInvoices > 0 || exhaustedCreditNotes > 0) {
     Sentry.captureMessage('Archival backlog: documents exhausted attempts', {
@@ -85,9 +88,11 @@ export async function runArchivalSweep(
     });
   }
 
-  const staleInvoices = await countStalePending(db, 'invoice', ARCHIVAL_STALE_PENDING_MINUTES);
-  const staleCreditNotes = await countStalePending(db, 'credit_note', ARCHIVAL_STALE_PENDING_MINUTES);
-
+  // Report exhausted attempts before starting the independent stale-pending queries.
+  const [staleInvoices, staleCreditNotes] = await Promise.all([
+    countStalePending(db, 'invoice', ARCHIVAL_STALE_PENDING_MINUTES),
+    countStalePending(db, 'credit_note', ARCHIVAL_STALE_PENDING_MINUTES),
+  ]);
   if (staleInvoices > 0 || staleCreditNotes > 0) {
     Sentry.captureMessage('Archival backlog: documents pending for over 1 hour', {
       level: 'warning',
