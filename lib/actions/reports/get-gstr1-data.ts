@@ -1,6 +1,6 @@
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
-import { db } from '@/lib/db/client';
+import { db, type DbTransaction } from '@/lib/db/client';
 import {
   businesses,
   invoices,
@@ -189,24 +189,15 @@ type Gstr1ExportRangeInput = {
   readonly label: string;
 };
 
-export async function buildGstr1ExportData(
-  business: Gstr1BusinessMeta,
+async function readGstr1Rows(
+  tx: DbTransaction,
+  businessId: string,
   input: Gstr1ExportRangeInput,
-): Promise<Gstr1ExportData> {
-  const businessId = business.id;
-
-  // 1. Fetch invoices, credit notes, and SQL-aggregated rate & HSN buckets in parallel (no raw line-item arrays)
+) {
   const isRegisteredInvoiceSql = sql<boolean>`length(trim(coalesce(${invoices.billing_gstin_snapshot}, ''))) = 15`;
 
-  const [
-    rawInvoices,
-    groupedInvoiceRateRows,
-    groupedInvoiceHsnRows,
-    rawCreditNotes,
-    groupedCnRateRows,
-    groupedCnHsnRows,
-  ] = await Promise.all([
-    db
+  return [
+    await tx
       .select({
         id: invoices.id,
         invoice_number: invoices.invoice_number,
@@ -231,7 +222,7 @@ export async function buildGstr1ExportData(
       )
       .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number)),
 
-    db
+    await tx
       .select({
         invoice_id: invoiceLineItems.invoice_id,
         tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
@@ -251,7 +242,7 @@ export async function buildGstr1ExportData(
       )
       .groupBy(invoiceLineItems.invoice_id, invoiceLineItems.tax_rate_percentage),
 
-    db
+    await tx
       .select({
         is_b2b: isRegisteredInvoiceSql,
         hsn_sac_code: invoiceLineItems.hsn_sac_code,
@@ -280,7 +271,7 @@ export async function buildGstr1ExportData(
         invoiceLineItems.tax_rate_percentage,
       ),
 
-    db
+    await tx
       .select({
         id: creditNotes.id,
         credit_note_number: creditNotes.credit_note_number,
@@ -311,7 +302,7 @@ export async function buildGstr1ExportData(
       )
       .orderBy(asc(creditNotes.issue_date), asc(creditNotes.credit_note_number)),
 
-    db
+    await tx
       .select({
         credit_note_id: creditNoteLineItems.credit_note_id,
         tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
@@ -332,7 +323,7 @@ export async function buildGstr1ExportData(
       )
       .groupBy(creditNoteLineItems.credit_note_id, creditNoteLineItems.tax_rate_percentage),
 
-    db
+    await tx
       .select({
         is_b2b: isRegisteredInvoiceSql,
         hsn_sac_code: creditNoteLineItems.hsn_sac_code,
@@ -362,7 +353,25 @@ export async function buildGstr1ExportData(
         creditNoteLineItems.unit_of_measurement,
         creditNoteLineItems.tax_rate_percentage,
       ),
-  ]);
+  ] as const;
+}
+
+export async function buildGstr1ExportData(
+  business: Gstr1BusinessMeta,
+  input: Gstr1ExportRangeInput,
+): Promise<Gstr1ExportData> {
+  // Every document and aggregate must come from the same snapshot while invoices are finalized or notes voided.
+  const [
+    rawInvoices,
+    groupedInvoiceRateRows,
+    groupedInvoiceHsnRows,
+    rawCreditNotes,
+    groupedCnRateRows,
+    groupedCnHsnRows,
+  ] = await db.transaction(
+    (tx) => readGstr1Rows(tx, business.id, input),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 
   // Group SQL-aggregated rate rows by invoice_id and ratePercentage
   interface RateGroup {

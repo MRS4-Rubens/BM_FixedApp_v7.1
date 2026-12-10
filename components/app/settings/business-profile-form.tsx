@@ -330,7 +330,7 @@ export function BusinessProfileForm({
       </form>
 
       {/* On-Screen Registration / Setup Spotlight Tour Component */}
-      {!readOnly && isTourOpen && (
+      {!readOnly && (isTourOpen || showCelebration) && (
         <ProfileSpotlightTour
           isOpen={isTourOpen}
           onClose={() => {

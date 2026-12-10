@@ -41,6 +41,7 @@ export function useCustomerSearch({
 
   const handleSelectCustomer = (cust: CustomerOption) => {
     setSelectedCustomer(cust);
+    setCustomerOptions([]);
     setValue('customer_id', cust.id);
     setValue('billing_name', cust.name);
     setValue('billing_gstin', cust.gstin || '');

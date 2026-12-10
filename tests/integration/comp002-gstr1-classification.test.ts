@@ -88,6 +88,7 @@ let sequence = 0;
 
 describe('COMP-002: GSTR-1 B2CL threshold (effective-dated) and CDNUR', () => {
   let pg: PGlite;
+  let reportDb: ReturnType<typeof drizzle<typeof schema>>;
   let businessId: string;
   let financialYearId: string;
   let data: Gstr1ExportData;
@@ -179,7 +180,8 @@ describe('COMP-002: GSTR-1 B2CL threshold (effective-dated) and CDNUR', () => {
 
   beforeAll(async () => {
     pg = new PGlite();
-    state.db = drizzle(pg, { schema });
+    reportDb = drizzle(pg, { schema });
+    state.db = reportDb;
     await applyAllMigrations(pg);
     businessId = await insertOne(
       pg,
@@ -222,6 +224,20 @@ describe('COMP-002: GSTR-1 B2CL threshold (effective-dated) and CDNUR', () => {
 
   afterAll(async () => {
     await pg.close();
+  });
+
+  it('reads GSTR-1 document rows and aggregates in one read-only repeatable snapshot', async () => {
+    const transaction = vi.spyOn(reportDb, 'transaction');
+    try {
+      const result = await getGstr1ExportData({ startDate: '2024-07-01', endDate: '2024-12-31', label: 'Test period' });
+      expect(result).toEqual({ success: true, data });
+      expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+        isolationLevel: 'repeatable read',
+        accessMode: 'read only',
+      });
+    } finally {
+      transaction.mockRestore();
+    }
   });
 
   it('preserves Sales Register credit notes and ITR receipts with grouped queries', async () => {

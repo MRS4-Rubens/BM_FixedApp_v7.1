@@ -107,6 +107,22 @@ describe('SPA-H7: InvoiceForm customer search & calculation optimizations', () =
     expect(searchCustomerOptionsMock).toHaveBeenCalledWith({ q: 'Beta' });
   });
 
+  it('clears already displayed matches when a customer is selected', async () => {
+    await act(async () => root.render(<CustomerSearchHarness />));
+    const input = container.querySelector('input')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'Acme');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => vi.advanceTimersByTime(300));
+    expect(container.querySelector('output')?.textContent).toBe(sampleCustomer.name);
+
+    await act(async () => container.querySelector('button')!.click());
+    expect(container.querySelector('output')?.textContent).toBe('');
+    expect(searchCustomerOptionsMock).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores a pending search result after a customer is selected', async () => {
     let finishSearch: (result: { success: true; data: CustomerOption[] }) => void = () => {};
     searchCustomerOptionsMock.mockImplementationOnce(() => new Promise((resolve) => {
