@@ -25,7 +25,7 @@ export async function ensureAppUser(input: EnsureAppUserInput): Promise<AppUser>
   try {
     const [existing] = await db.select().from(users).where(eq(users.auth_user_id, input.authUserId)).limit(1);
     if (existing) {
-      return backfillEmailIfMissing(existing, input.email);
+      return await backfillEmailIfMissing(existing, input.email);
     }
 
     const [inserted] = await db
@@ -46,7 +46,7 @@ export async function ensureAppUser(input: EnsureAppUserInput): Promise<AppUser>
     if (!raced) {
       throw new Error('ensureAppUser: users row missing after conflict-free insert');
     }
-    return backfillEmailIfMissing(raced, input.email);
+    return await backfillEmailIfMissing(raced, input.email);
   } catch (error: unknown) {
     logError('ensure-app-user', error, { authUserId: input.authUserId });
     throw error;

@@ -11,7 +11,7 @@ import { badgeText, relativeTime, safeInternalLink } from './notification-format
 import { FOCUS_THROTTLE_MS, shouldRefreshOnNavigate, shouldTimedRefresh } from './refresh-policy';
 
 /**
- * Backup re-check while the tab is visible. The bell also refreshes on window focus, on every page change and when
+ * Backup re-check while the tab is visible. The bell also refreshes on window focus, after a navigation cooldown and when
  * it is opened (LAUNCH-L1 Option C). Kept long on purpose: each check wakes the database, and Neon Free sleeps only
  * after 5 idle minutes, so a short timer would keep it awake all day on a shop PC.
  */
@@ -110,8 +110,9 @@ export function NotificationBell() {
     // Page change inside the app (the top bar stays mounted): pick up anything new, subject to cooldown.
     if (lastPathname.current === pathname) return;
     lastPathname.current = pathname;
-    if (!shouldRefreshOnNavigate(Date.now(), lastFetchAtRef.current)) return;
-    const onNavigate = setTimeout(() => void refresh(), 0);
+    const onNavigate = setTimeout(() => {
+      if (shouldRefreshOnNavigate(Date.now(), lastFetchAtRef.current)) void refresh();
+    }, 0);
     return () => clearTimeout(onNavigate);
   }, [pathname, refresh]);
 

@@ -49,6 +49,7 @@ import LoginPage from '@/app/(auth)/login/page';
 import SignupPage from '@/app/(auth)/signup/page';
 import { buildAuthRedirectTarget } from '@/lib/auth/auth-redirect';
 import { ensureAppUser } from '@/lib/auth/ensure-app-user';
+import { logError } from '@/lib/actions/_shared/logger';
 import { FOCUS_THROTTLE_MS, shouldRefreshOnNavigate } from '@/components/app/notifications/refresh-policy';
 
 describe('SPA-M5: server auth redirects, ensureAppUser select-first, and bell cooldown', () => {
@@ -57,6 +58,7 @@ describe('SPA-M5: server auth redirects, ensureAppUser select-first, and bell co
     mocks.selectLimit.mockReset();
     mocks.insertReturning.mockReset();
     mocks.updateReturning.mockReset();
+    vi.mocked(logError).mockClear();
   });
 
   it('converts /login and /signup into Server Components preserving query parameters', async () => {
@@ -145,5 +147,20 @@ describe('SPA-M5: server auth redirects, ensureAppUser select-first, and bell co
     );
     expect(bellSrc).toContain('lastFetchAtRef');
     expect(bellSrc).toContain('shouldRefreshOnNavigate(Date.now(), lastFetchAtRef.current)');
+  });
+
+  it.each([false, true])('logs and rethrows a failed email backfill (insert race: %s)', async (raced) => {
+    const row = { id: 'u3', email: null };
+    if (raced) {
+      mocks.selectLimit.mockResolvedValueOnce([]).mockResolvedValueOnce([row]);
+      mocks.insertReturning.mockResolvedValueOnce([]);
+    } else {
+      mocks.selectLimit.mockResolvedValueOnce([row]);
+    }
+    const failure = new Error('Synthetic backfill failure');
+    mocks.updateReturning.mockRejectedValueOnce(failure);
+
+    await expect(ensureAppUser({ authUserId: 'auth-3', email: 'backfill@example.test' })).rejects.toBe(failure);
+    expect(logError).toHaveBeenCalledExactlyOnceWith('ensure-app-user', failure, { authUserId: 'auth-3' });
   });
 });
