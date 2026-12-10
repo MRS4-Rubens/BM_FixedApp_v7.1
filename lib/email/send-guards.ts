@@ -52,7 +52,7 @@ export async function loadSenderBusiness(
   return business;
 }
 
-export async function assertMayEmailCustomers(business: BusinessSubscriptionSource): Promise<void> {
+export function assertCustomerEmailsEnabled(): void {
   // LAUNCH-L1: customer e-mails are switched off for the pilot; refuse before any other work.
   if (!CUSTOMER_EMAILS_ENABLED) {
     throw new ActionError(
@@ -60,6 +60,13 @@ export async function assertMayEmailCustomers(business: BusinessSubscriptionSour
       { code: 'CUSTOMER_EMAILS_DISABLED' },
     );
   }
+}
+
+export async function assertMayEmailCustomers(
+  business: BusinessSubscriptionSource,
+  options?: { readonly emailVerified?: unknown; readonly skipSessionLookup?: boolean },
+): Promise<void> {
+  assertCustomerEmailsEnabled();
 
   const ent = getPlanEntitlements(business);
   if (ent.isSuspended) {
@@ -68,11 +75,16 @@ export async function assertMayEmailCustomers(business: BusinessSubscriptionSour
     });
   }
 
-  const session = await getRequestSession();
-  const sessionUser = session?.data?.user as { emailVerified?: unknown } | undefined;
+  let emailVerified = options?.emailVerified;
+  if (!options?.skipSessionLookup && emailVerified === undefined && ent.tier !== 'essentials' && ent.tier !== 'professional') {
+    const session = await getRequestSession();
+    const sessionUser = session?.data?.user as { emailVerified?: unknown } | undefined;
+    emailVerified = sessionUser?.emailVerified;
+  }
+
   const decision = evaluateSenderVerification({
     isPaidTier: ent.tier === 'essentials' || ent.tier === 'professional',
-    emailVerified: sessionUser?.emailVerified,
+    emailVerified,
   });
 
   if (!decision.allowed) {

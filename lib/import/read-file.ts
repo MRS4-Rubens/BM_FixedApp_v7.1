@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { normalizeWorkbookZip } from '@/lib/import/bounded-workbook-zip';
+import { validateWorkbookZip } from '@/lib/import/bounded-workbook-zip';
 import { IMPORT_MAX_BYTES, IMPORT_MAX_ROWS } from '@/lib/import/columns';
 
 /**
@@ -172,15 +172,14 @@ async function readXlsx(bytes: Buffer): Promise<ReadFileResult> {
   if (inspectZip(bytes) === null) {
     return unsafeFile();
   }
-  let normalized: ArrayBuffer;
   try {
-    normalized = await normalizeWorkbookZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES);
+    await validateWorkbookZip(bytes, MAX_ZIP_ENTRIES, MAX_ZIP_UNCOMPRESSED_BYTES);
   } catch {
     return unsafeFile();
   }
   const workbook = new ExcelJS.Workbook();
   try {
-    await workbook.xlsx.load(normalized);
+    await workbook.xlsx.load(bytes as unknown as ArrayBuffer);
   } catch {
     return fail('UNREADABLE_FILE', 'This Excel file could not be read. Save it again as .xlsx (not .xls) and retry.');
   }
