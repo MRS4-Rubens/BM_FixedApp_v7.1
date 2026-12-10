@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { revalidatePath } from 'next/cache';
 
 import type { ActionResult } from '@/lib/actions/_shared/types';
 import * as schema from '@/lib/db/schema';
@@ -25,7 +26,7 @@ vi.mock('@/lib/auth/session', () => ({
   getCurrentAppUser: async () => ({ id: '00000000-0000-0000-0000-000000000001', business_id: state.businessId, role: 'owner' }),
 }));
 vi.mock('next/headers', () => ({ headers: async () => new Headers() }));
-vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/rate-limit/upstash', () => ({
   sensitiveActionLimiter: {},
   checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
@@ -424,11 +425,15 @@ describe('API-001: tenant isolation of customers, products and invoices', () => 
       expect(before?.name).toBe(VICTIM_CUSTOMER_NAME);
     });
 
-    it("the same actions still work on the caller's own rows (the guard is not a blanket refusal)", async () => {
+    it("updates the caller's own product and revalidates both product pages", async () => {
       expectSuccess(await deactivateProduct({ id: a.productId }));
       expect((await productRow(a.productId, a.businessId))?.is_active).toBe(false);
+      expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/products'], [`/products/${a.productId}/edit`]]);
+      vi.mocked(revalidatePath).mockClear();
+
       expectSuccess(await reactivateProduct({ id: a.productId }));
       expect((await productRow(a.productId, a.businessId))?.is_active).toBe(true);
+      expect(vi.mocked(revalidatePath).mock.calls).toEqual([['/products'], [`/products/${a.productId}/edit`]]);
     });
   });
 

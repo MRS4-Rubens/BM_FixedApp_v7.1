@@ -592,7 +592,7 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
         category="document"
         icon={FileCheck2}
         description="Are you sure you want to finalize this Credit Note? Once finalized, it cannot be edited or deleted."
-        confirmLabel="Finalize Credit Note"
+        confirmLabel={pendingAction === 'finalize' ? 'Finalizing...' : 'Finalize Credit Note'}
         onConfirm={onConfirmFinalize}
       />
 
@@ -603,7 +603,7 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
         category="danger"
         icon={Trash2}
         description="Are you sure you want to delete this draft credit note? This cannot be undone."
-        confirmLabel="Delete Draft"
+        confirmLabel={pendingAction === 'delete' ? 'Deleting...' : 'Delete Draft'}
         tone="destructive"
         onConfirm={onConfirmDelete}
       />
