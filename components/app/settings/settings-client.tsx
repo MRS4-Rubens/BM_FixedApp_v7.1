@@ -260,10 +260,11 @@ export function SettingsClient({
             />
           )}
 
-          {/* -- USERS & ROLES TAB (kept mounted once visited to avoid re-fetching) --- */}
-          {(active === 'Users & Roles' || visitedTabs['Users & Roles']) && (
+          {/* -- USERS & ROLES TAB (keep the view mounted and refresh live team data on return) -- */}
+          {isOwner && (active === 'Users & Roles' || visitedTabs['Users & Roles']) && (
             <div className={active === 'Users & Roles' ? undefined : 'hidden'} aria-hidden={active !== 'Users & Roles'}>
               <TeamTab
+                isActive={active === 'Users & Roles'}
                 onSwitchTab={(tab) => setActive(tab as NavItem)}
                 businessName={business?.trade_name || business?.legal_name || 'your business'}
               />

@@ -35,7 +35,7 @@ describe('SPA-M3: invoices tab & settings UX optimization guards', () => {
   it('components/app/settings/settings-side-panel.tsx skips hidden tabs, narrows observer, and throttles scroll with rAF', () => {
     const src = readSrc('components/app/settings/settings-side-panel.tsx');
     expect(src).toContain("heading.closest('.hidden, [hidden]')");
-    expect(src).toContain('hasElementMutation');
+    expect(src).toContain('characterData: true');
     expect(src).toContain('sectionsEqual');
     expect(src).toContain('scrollFrame = requestAnimationFrame');
     expect(src).toContain('setCurrent((prev) => (prev === next ? prev : next))');

@@ -54,11 +54,12 @@ describe('SPA-M3: lightweight inactive-tab count parity (PGlite)', () => {
   let pg: PGlite;
   let biz1: string;
   let biz2: string;
+  const statements: string[] = [];
 
   beforeAll(async () => {
     pg = new PGlite();
     await applyMigrations(pg);
-    state.db = drizzle(pg, { schema });
+    state.db = drizzle(pg, { schema, logger: { logQuery: (query) => statements.push(query) } });
 
     biz1 = randomUUID();
     biz2 = randomUUID();
@@ -195,5 +196,26 @@ describe('SPA-M3: lightweight inactive-tab count parity (PGlite)', () => {
     ]);
     expect(b2InvCnt.success && b2InvCnt.data).toBe(1);
     expect(b2CnCnt.success && b2CnCnt.data).toBe(0);
+  });
+
+  it('replaces the inactive page read and total with one count for either tab', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T10:00:00.000Z'));
+    state.businessId = biz1;
+    const period = { month: 12, year: 2026 };
+    for (const [readPage, countTab] of [
+      [listInvoices, getInvoicesTabCount],
+      [listCreditNotes, getCreditNotesTabCount],
+    ] as const) {
+      statements.length = 0;
+      const page = await readPage({ ...period, limit: 10 });
+      expect(statements).toHaveLength(2);
+
+      statements.length = 0;
+      const count = await countTab(period);
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toContain('count(*)');
+      expect(page.success && count.success && count.data === page.data.totalCount).toBe(true);
+    }
   });
 });

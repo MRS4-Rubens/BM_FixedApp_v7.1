@@ -96,7 +96,7 @@ export function SettingsSidePanel<T extends string>({
   const [sections, setSections] = useState<PageSection[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
 
-  // Re-read the numbered parts whenever the open section's structure changes.
+  // Re-read the numbered parts when sections change or a heading label is updated.
   useEffect(() => {
     const root = contentRef.current;
     if (!root) return;
@@ -109,14 +109,14 @@ export function SettingsSidePanel<T extends string>({
       });
     };
     read();
-    const hasElementMutation = (mutations: MutationRecord[]) =>
-      mutations.some((m) =>
-        [...m.addedNodes, ...m.removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE),
-      );
     const observer = new MutationObserver((mutations) => {
-      if (hasElementMutation(mutations)) read();
+      if (mutations.some((mutation) => {
+        const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+        return target?.closest('h3') ||
+          [...mutation.addedNodes, ...mutation.removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE);
+      })) read();
     });
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
