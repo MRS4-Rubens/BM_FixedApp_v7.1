@@ -129,6 +129,19 @@ export const listCreditNotes = createAuthenticatedAction(
 
     const limitPlusOne = input.limit + 1;
 
+    // Skip the invoices join on COUNT(*) when normalizedQ is empty; safe because
+    // original_invoice_id is NOT NULL and credit_notes_invoice_same_biz FK is validated.
+    const countQuery = normalizedQ
+      ? db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(creditNotes)
+          .innerJoin(invoices, eq(creditNotes.original_invoice_id, invoices.id))
+          .where(and(...baseFilterConditions))
+      : db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(creditNotes)
+          .where(and(...baseFilterConditions));
+
     const [rows, countResult] = await Promise.all([
       db
         .select({
@@ -159,11 +172,7 @@ export const listCreditNotes = createAuthenticatedAction(
         .orderBy(...orderBy)
         .limit(limitPlusOne),
 
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(creditNotes)
-        .innerJoin(invoices, eq(creditNotes.original_invoice_id, invoices.id))
-        .where(and(...baseFilterConditions)),
+      countQuery,
     ]);
 
     const total = countResult[0]?.count ?? 0;
