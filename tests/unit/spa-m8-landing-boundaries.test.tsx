@@ -31,13 +31,14 @@ describe('SPA-M8: landing server boundaries, lazy AuthModal & protected prefetch
     expect(src).not.toMatch(/['"]use client['"]/);
   });
 
-  it('MarketingShellClient uses IntersectionObserver sentinels and lazy-loads AuthenticationModal only when open', () => {
+  it('MarketingShellClient uses IntersectionObserver and loads AuthenticationModal on first open', () => {
     const src = read('components/landing/marketing-shell-client.tsx');
     expect(src).toContain('IntersectionObserver');
     expect(src).not.toContain("addEventListener('scroll'");
     expect(src).toContain("dynamic(");
     expect(src).toContain("import('@/components/auth/auth-modal')");
-    expect(src).toContain('{isOpen && <LazyAuthenticationModal />}');
+    expect(src).toContain('if (isOpen && !hasOpened) setHasOpened(true)');
+    expect(src).toContain('{hasOpened && <LazyAuthenticationModal />}');
   });
 
   it('HeroSection and HowItWorks render statically with zero client flash', () => {

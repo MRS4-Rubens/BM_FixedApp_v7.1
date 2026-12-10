@@ -18,6 +18,8 @@ interface MarketingShellClientProps {
 
 export function MarketingShellClient({ children, footer }: MarketingShellClientProps) {
   const { isOpen } = useAuthModal()
+  const [hasOpened, setHasOpened] = useState(false)
+  if (isOpen && !hasOpened) setHasOpened(true)
   const [scrolled, setScrolled] = useState(false)
   const [showStickyCta, setShowStickyCta] = useState(false)
   const topSentinelRef = useRef<HTMLDivElement>(null)
@@ -74,8 +76,8 @@ export function MarketingShellClient({ children, footer }: MarketingShellClientP
         </AuthTriggerButton>
       </div>
 
-      {/* Lazy-loaded Portal Auth Modal: only fetched/mounted when opened */}
-      {isOpen && <LazyAuthenticationModal />}
+      {/* Defer loading until first open, then preserve focus restoration and form state on close. */}
+      {hasOpened && <LazyAuthenticationModal />}
     </div>
   )
 }
