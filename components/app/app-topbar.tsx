@@ -74,11 +74,10 @@ export function resolveTopbarSearchHref(pathname: string, rawQuery: string, invo
   if (pathname === '/products' || pathname.startsWith('/products/')) {
     return q ? `/products?q=${encodeURIComponent(q)}` : '/products'
   }
-  if (
-    (pathname === '/invoices' && invoiceTab === 'credit_notes') ||
-    pathname === '/credit-notes' ||
-    pathname.startsWith('/credit-notes/')
-  ) {
+  if (pathname === '/credit-notes' || pathname.startsWith('/credit-notes/')) {
+    return q ? `/credit-notes?q=${encodeURIComponent(q)}` : '/credit-notes'
+  }
+  if (pathname === '/invoices' && invoiceTab === 'credit_notes') {
     return q ? `/invoices?tab=credit_notes&q=${encodeURIComponent(q)}` : '/invoices?tab=credit_notes'
   }
   return q ? `/invoices?q=${encodeURIComponent(q)}` : '/invoices'
