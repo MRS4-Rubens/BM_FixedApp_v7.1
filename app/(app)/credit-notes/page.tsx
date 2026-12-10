@@ -3,6 +3,7 @@ import { getCurrentAppUser } from '@/lib/auth/session';
 import { listCreditNotes } from '@/lib/actions/credit-notes/list-credit-notes';
 import { CreditNotesClient } from '@/components/app/credit-notes/credit-notes-client';
 import { parseCreditNoteListParams, type RawSearchParams } from '@/lib/invoices/list-params';
+import { DEFAULT_PAGE_SIZE } from '@/lib/pagination/keyset';
 import { buildListHref } from '@/lib/pagination/url';
 
 export default async function CreditNotesListPage({
@@ -39,6 +40,7 @@ export default async function CreditNotesListPage({
     q: params.q || undefined,
     month: params.month,
     year: params.year,
+    size: params.size === DEFAULT_PAGE_SIZE ? undefined : params.size,
   };
 
   const previousHref =

@@ -1,10 +1,14 @@
-import React from 'react';
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getCurrentAppUser: vi.fn(),
   listCreditNotes: vi.fn(),
+  replace: vi.fn(),
+  getArchivedCreditNotePdfUrl: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`NEXT_REDIRECT:${url}`);
   }),
@@ -13,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push: vi.fn(),
-    replace: vi.fn(),
+    replace: mocks.replace,
     refresh: vi.fn(),
     back: vi.fn(),
     prefetch: vi.fn(),
@@ -49,7 +53,7 @@ vi.mock('@/lib/actions/credit-notes/list-credit-notes', () => ({
 }));
 
 vi.mock('@/lib/actions/credit-notes/get-archived-credit-note-pdf-url', () => ({
-  getArchivedCreditNotePdfUrl: vi.fn(),
+  getArchivedCreditNotePdfUrl: mocks.getArchivedCreditNotePdfUrl,
 }));
 
 vi.mock('@/lib/actions/invoices/get-archived-pdf-url', () => ({
@@ -225,7 +229,7 @@ describe('DEF-01: Standalone /credit-notes feature parity and shared CreditNotes
     mocks.listCreditNotes.mockResolvedValue({ success: true, data: SAMPLE_PAGE });
 
     const element = await CreditNotesListPage({
-      searchParams: Promise.resolve({ q: 'CN-2026', month: '11', year: '2026' }),
+      searchParams: Promise.resolve({ q: 'CN-2026', month: '11', year: '2026', size: '25' }),
     });
     const html = renderToStaticMarkup(element);
 
@@ -233,12 +237,16 @@ describe('DEF-01: Standalone /credit-notes feature parity and shared CreditNotes
       q: 'CN-2026',
       month: 11,
       year: 2026,
-      limit: 50,
+      limit: 25,
       after: undefined,
       before: undefined,
     });
     expect(html).toContain('CN-2026-0001');
     expect(html).toContain('title="Download PDF"');
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const nextPage = host.querySelector<HTMLAnchorElement>('a[aria-label="Next page"]');
+    expect(nextPage?.getAttribute('href')).toBe('/credit-notes?after=cursor-end&month=11&q=CN-2026&size=25&year=2026');
   });
 
   it('keeps /invoices?tab=credit_notes rendering identically via shared CreditNotesList', () => {
@@ -278,5 +286,98 @@ describe('DEF-01: Standalone /credit-notes feature parity and shared CreditNotes
     expect(html).toContain('CN-2026-0001');
     expect(html).toContain('VOIDED');
     expect(html).toContain('title="Download PDF"');
+  });
+});
+
+describe('Standalone credit note interactions', () => {
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function renderList(q = '') {
+    await act(async () => root.render(
+      <CreditNotesClient creditNotesPage={SAMPLE_PAGE} previousHref={null} nextHref={null}
+        currentParams={{ q, month: 11, year: 2026, size: 50, after: 'cursor-start' }} />,
+    ));
+  }
+
+  async function enterSearch(value: string) {
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Search credit notes"]')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  async function click(label: string) {
+    const button = [...host.querySelectorAll('button')].find((item) => item.textContent?.trim() === label)!;
+    await act(async () => button.click());
+  }
+
+  it('debounces typing and searches without the previous page cursor', async () => {
+    vi.useFakeTimers();
+    await renderList();
+    await enterSearch(' Acme ');
+    await act(async () => { await vi.advanceTimersByTimeAsync(299); });
+    expect(mocks.replace).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/credit-notes?month=11&q=Acme&year=2026');
+  });
+
+  it('applies the chosen period without a stale search resetting it', async () => {
+    vi.useFakeTimers();
+    await renderList();
+    const month = host.querySelector<HTMLSelectElement>('select[aria-label="Filter by month"]')!;
+    await act(async () => {
+      month.value = '8';
+      month.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await enterSearch('Acme');
+    await click('Apply');
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/credit-notes?month=9&q=Acme&year=2026');
+  });
+
+  it('clears a committed search and period without a second navigation to the old period', async () => {
+    vi.useFakeTimers();
+    await renderList('Previous');
+    await enterSearch('Acme');
+    await click('Clear');
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/credit-notes');
+  });
+
+  it('opens the selected finalized note PDF and shows and dismisses an archival error', async () => {
+    await renderList();
+    const tab = { opener: window, location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    const url = 'https://storage.example.invalid/fixture.pdf';
+    mocks.getArchivedCreditNotePdfUrl.mockResolvedValueOnce({ success: true, data: { url } })
+      .mockResolvedValueOnce({ success: false, error: { message: 'PDF is still being archived' } });
+    const pdf = host.querySelector<HTMLButtonElement>('button[title="Download PDF"]')!;
+    await act(async () => pdf.click());
+    expect(mocks.getArchivedCreditNotePdfUrl).toHaveBeenCalledExactlyOnceWith({ id: 'cn-final-1' });
+    expect(tab.location.href).toBe(url);
+    await act(async () => pdf.click());
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('PDF is still being archived');
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Dismiss message"]')!.click());
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });

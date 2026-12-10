@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ChevronDown, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import type { CreditNoteListItem } from '@/lib/actions/credit-notes/list-credit-
 import { getListYears, LIST_MONTHS } from '@/lib/invoices/list-format';
 import type { CreditNoteListParams } from '@/lib/invoices/list-params';
 import { defaultListPeriod } from '@/lib/invoices/list-period';
-import type { Page } from '@/lib/pagination/keyset';
+import { DEFAULT_PAGE_SIZE, type Page } from '@/lib/pagination/keyset';
 import { buildListHref } from '@/lib/pagination/url';
 
 const YEARS = getListYears();
@@ -30,6 +30,8 @@ export function CreditNotesClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [listError, setListError] = useState<string | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pageSize = currentParams.size === DEFAULT_PAGE_SIZE ? undefined : currentParams.size;
 
   const [search, setSearch] = useState(currentParams.q ?? '');
   const [prevQ, setPrevQ] = useState(currentParams.q ?? '');
@@ -52,18 +54,26 @@ export function CreditNotesClient({
     setSelectedYear(currentParams.year);
   }
 
-  // 300ms debounced search driving router.replace (drops after/before cursors)
-  useEffect(() => {
-    const trimmed = search.trim();
+  // Drop pending input when a different filter or page arrives from the URL.
+  useEffect(() => () => clearTimeout(searchTimer.current), [
+    currentParams.q, currentParams.month, currentParams.year, currentParams.size,
+    currentParams.after, currentParams.before,
+  ]);
+
+  function handleSearchChange(value: string) {
+    setSearch(value);
+    clearTimeout(searchTimer.current);
+    const trimmed = value.trim();
     if (trimmed === (currentParams.q ?? '')) {
       return;
     }
 
-    const timer = setTimeout(() => {
+    searchTimer.current = setTimeout(() => {
       const targetHref = buildListHref('/credit-notes', {
         q: trimmed || undefined,
         month: currentParams.month,
         year: currentParams.year,
+        size: pageSize,
       });
 
       startTransition(() => {
@@ -71,14 +81,15 @@ export function CreditNotesClient({
       });
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [search, currentParams.month, currentParams.year, currentParams.q, router]);
+  }
 
   function handleApply() {
+    clearTimeout(searchTimer.current);
     const targetHref = buildListHref('/credit-notes', {
       q: search.trim() || undefined,
       month: selectedMonth + 1,
       year: selectedYear,
+      size: pageSize,
     });
     startTransition(() => {
       router.replace(targetHref);
@@ -86,11 +97,12 @@ export function CreditNotesClient({
   }
 
   function handleClear() {
+    clearTimeout(searchTimer.current);
     setSearch('');
     const defaults = defaultListPeriod();
     setSelectedMonth(defaults.month - 1);
     setSelectedYear(defaults.year);
-    const targetHref = buildListHref('/credit-notes', {});
+    const targetHref = buildListHref('/credit-notes', { size: pageSize });
     startTransition(() => {
       router.replace(targetHref);
     });
@@ -118,7 +130,7 @@ export function CreditNotesClient({
               aria-label="Search credit notes"
               placeholder="Search by CN #, invoice #, customer..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               className="flex-1 bg-transparent text-foreground placeholder:text-muted-foreground/60 focus:outline-none min-w-0"
             />
           </div>
