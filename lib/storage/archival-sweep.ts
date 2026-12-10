@@ -34,14 +34,18 @@ export async function runArchivalSweep(
   let skippedCount = 0;
   // SVC-02: each document is claimed at most once per run (a failed one waits for the next nightly run).
   const triedThisRun: Record<ArchivalKind, string[]> = { invoice: [], credit_note: [] };
+  let invoicesDrained = false;
 
   while (now() < deadline) {
     let kind: ArchivalKind = 'invoice';
-    let batch = await claimBatch(db, kind, ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.invoice);
+    let batch = invoicesDrained
+      ? []
+      : await claimBatch(db, 'invoice', ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.invoice);
 
     if (batch.length === 0) {
+      invoicesDrained = true;
       kind = 'credit_note';
-      batch = await claimBatch(db, kind, ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.credit_note);
+      batch = await claimBatch(db, 'credit_note', ARCHIVAL_SWEEP_BATCH_SIZE, triedThisRun.credit_note);
     }
 
     if (batch.length === 0) {
@@ -74,8 +78,12 @@ export async function runArchivalSweep(
     }
   }
 
-  const exhaustedInvoices = await countExhausted(db, 'invoice');
-  const exhaustedCreditNotes = await countExhausted(db, 'credit_note');
+  const [exhaustedInvoices, exhaustedCreditNotes, staleInvoices, staleCreditNotes] = await Promise.all([
+    countExhausted(db, 'invoice'),
+    countExhausted(db, 'credit_note'),
+    countStalePending(db, 'invoice', ARCHIVAL_STALE_PENDING_MINUTES),
+    countStalePending(db, 'credit_note', ARCHIVAL_STALE_PENDING_MINUTES),
+  ]);
 
   if (exhaustedInvoices > 0 || exhaustedCreditNotes > 0) {
     Sentry.captureMessage('Archival backlog: documents exhausted attempts', {
@@ -84,9 +92,6 @@ export async function runArchivalSweep(
       extra: { invoices: exhaustedInvoices, creditNotes: exhaustedCreditNotes },
     });
   }
-
-  const staleInvoices = await countStalePending(db, 'invoice', ARCHIVAL_STALE_PENDING_MINUTES);
-  const staleCreditNotes = await countStalePending(db, 'credit_note', ARCHIVAL_STALE_PENDING_MINUTES);
 
   if (staleInvoices > 0 || staleCreditNotes > 0) {
     Sentry.captureMessage('Archival backlog: documents pending for over 1 hour', {

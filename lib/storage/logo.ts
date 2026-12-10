@@ -7,8 +7,44 @@ import { logError } from '@/lib/actions/_shared/logger';
 import { deleteFileFromStorage, getFileBuffer } from '@/lib/storage/idrive';
 import { logoMimeFromKey } from '@/lib/storage/logo-url';
 
+const LOGO_CACHE_MAX_CHARS = 8 * 1024 * 1024;
+const logoCache = new Map<string, string>();
+let logoCacheChars = 0;
+
+function cacheGet(key: string): string | undefined {
+  const hit = logoCache.get(key);
+  if (hit !== undefined) {
+    logoCache.delete(key);
+    logoCache.set(key, hit);
+  }
+  return hit;
+}
+
+function cacheSet(key: string, value: string): void {
+  if (value.length > LOGO_CACHE_MAX_CHARS) return;
+  const old = logoCache.get(key);
+  if (old !== undefined) {
+    logoCache.delete(key);
+    logoCacheChars -= old.length;
+  }
+  logoCache.set(key, value);
+  logoCacheChars += value.length;
+  for (const [k, v] of logoCache) {
+    if (logoCacheChars <= LOGO_CACHE_MAX_CHARS) break;
+    logoCache.delete(k);
+    logoCacheChars -= v.length;
+  }
+}
+
+/** Test hook: start from an empty logo cache. */
+export function clearLogoCacheForTests(): void {
+  logoCache.clear();
+  logoCacheChars = 0;
+}
+
 /**
  * Loads a logo object from storage and converts it to a base64 Data URI.
+ * Uses a bounded 8 MB LRU cache (safe because uploaded logo keys are immutable/random).
  * Gracefully returns null on any error so rendering a document never fails due to a missing logo.
  */
 export async function loadLogoDataUri(key: string): Promise<string | null> {
@@ -18,8 +54,12 @@ export async function loadLogoDataUri(key: string): Promise<string | null> {
       logError('logo', new Error('Unsupported logo key extension'), { key });
       return null;
     }
+    const cached = cacheGet(key);
+    if (cached !== undefined) return cached;
     const buffer = await getFileBuffer(key);
-    return `data:${mime};base64,${buffer.toString('base64')}`;
+    const dataUri = `data:${mime};base64,${buffer.toString('base64')}`;
+    cacheSet(key, dataUri);
+    return dataUri;
   } catch (error: unknown) {
     logError('logo', error, { key });
     return null;
