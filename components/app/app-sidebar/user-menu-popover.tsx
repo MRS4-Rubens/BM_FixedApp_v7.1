@@ -57,9 +57,10 @@ export function UserMenuPopover({
         />
 
         <div
+          aria-hidden={isCollapsed || undefined}
           className={cn(
-            'min-w-0 flex-1 flex flex-col items-start leading-none transition-opacity duration-200 ease-in-out origin-left overflow-hidden whitespace-nowrap',
-            isCollapsed ? 'opacity-0 w-0 pointer-events-none' : 'opacity-100',
+            'min-w-0 flex flex-col items-start leading-none transition-opacity duration-200 ease-in-out overflow-hidden whitespace-nowrap',
+            isCollapsed ? 'w-0 flex-none opacity-0 pointer-events-none' : 'max-w-36 flex-1 opacity-100',
           )}
         >
           <p className="truncate max-w-full text-sm font-bold text-slate-800 dark:text-slate-200 leading-tight">
