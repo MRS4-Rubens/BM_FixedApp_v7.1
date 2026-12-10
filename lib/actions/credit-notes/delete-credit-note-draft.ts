@@ -45,6 +45,7 @@ export const deleteCreditNoteDraft = createAuthenticatedAction(
 
     revalidatePath(`/invoices/${creditNote.original_invoice_id}`);
     revalidatePath('/invoices');
+    revalidatePath('/credit-notes');
 
     return { success: true };
   },

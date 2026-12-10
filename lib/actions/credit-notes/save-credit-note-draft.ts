@@ -179,6 +179,7 @@ export const saveCreditNoteDraft = createAuthenticatedAction(
 
         revalidatePath(`/invoices/${originalInvoice.id}`);
         revalidatePath(`/credit-notes/${creditNoteId}`);
+        revalidatePath('/credit-notes');
         return { id: creditNoteId };
       });
     } catch (error: unknown) {

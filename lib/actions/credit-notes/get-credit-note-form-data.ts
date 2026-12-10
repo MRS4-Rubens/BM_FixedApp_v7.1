@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { loadCreditContext } from '@/lib/actions/_shared/credit-note-context';
 import { ActionError } from '@/lib/actions/_shared/errors';
-import { CreditNoteRuleError } from '@/lib/credit-notes/derivation';
+import { CreditNoteRuleError, milliToQuantity, quantityToMilli } from '@/lib/credit-notes/derivation';
 import { db } from '@/lib/db/client';
-import { businesses, invoices } from '@/lib/db/schema';
+import { businesses, creditNoteLineItems, creditNotes, invoices } from '@/lib/db/schema';
+import type { CreditNoteReasonCode } from '@/lib/validations/credit-note';
 import { parseStoredDisplayPrefs } from '@/lib/invoices/display-prefs';
 import { creditNoteDeadlineIso, creditNoteDeadlineMessage } from '@/lib/invoices/credit-note-date-policy';
 import { formatIstDateAsIso } from '@/lib/invoices/ist-date';
@@ -47,18 +48,70 @@ export const getCreditNoteFormData = createAuthenticatedAction(
       throw new ActionError(creditNoteDeadlineMessage(originalInvoice.invoice_date), { code: 'CREDIT_NOTE_PAST_DEADLINE' });
     }
 
-    // 2. Fetch business profile & credit context in parallel
+    // 2. Fetch business profile, credit context, and optional draft prefill in parallel
     try {
-      const [businessRows, ctx] = await Promise.all([
+      const [businessRows, ctx, draftData] = await Promise.all([
         db.select().from(businesses).where(eq(businesses.id, businessId)),
         loadCreditContext(db, {
           businessId,
           invoiceId: originalInvoice.id,
           excludeCreditNoteId: input.creditNoteId,
         }),
+        input.creditNoteId
+          ? Promise.all([
+              db
+                .select({
+                  id: creditNotes.id,
+                  original_invoice_id: creditNotes.original_invoice_id,
+                  lifecycle_status: creditNotes.lifecycle_status,
+                  reason: creditNotes.reason,
+                })
+                .from(creditNotes)
+                .where(and(eq(creditNotes.id, input.creditNoteId), eq(creditNotes.business_id, businessId))),
+              db
+                .select({
+                  original_line_item_id: creditNoteLineItems.original_line_item_id,
+                  quantity: creditNoteLineItems.quantity,
+                })
+                .from(creditNoteLineItems)
+                .where(eq(creditNoteLineItems.credit_note_id, input.creditNoteId))
+                .orderBy(creditNoteLineItems.sort_order),
+            ])
+          : Promise.resolve(null),
       ]);
       if (businessRows.length === 0) throw new ActionError('Business not found.', { code: 'NOT_FOUND' });
       const business = businessRows[0];
+
+      let initialReason: CreditNoteReasonCode | undefined;
+      let initialLines: Array<{ originalLineItemId: string; quantity: number }> | undefined;
+
+      if (draftData) {
+        const [draftRows, draftLineRows] = draftData;
+        const draft = draftRows[0];
+        if (!draft || draft.original_invoice_id !== originalInvoice.id) {
+          throw new ActionError('Draft credit note not found.', { code: 'NOT_FOUND' });
+        }
+        if (draft.lifecycle_status !== 'draft') {
+          throw new ActionError('Finalized credit notes cannot be edited.', { code: 'INVALID_STATUS' });
+        }
+        initialReason = draft.reason as CreditNoteReasonCode;
+        initialLines = [];
+        for (const line of draftLineRows) {
+          if (!line.original_line_item_id) continue;
+          const lineState = ctx.states.get(line.original_line_item_id);
+          if (!lineState) continue;
+          const remainingMilli = Math.max(0, lineState.original.quantityMilli - lineState.credited.quantityMilli);
+          if (remainingMilli <= 0) continue;
+          const draftMilli = quantityToMilli(Number(line.quantity));
+          const clampedMilli = Math.min(Math.max(0, draftMilli), remainingMilli);
+          if (clampedMilli > 0) {
+            initialLines.push({
+              originalLineItemId: line.original_line_item_id,
+              quantity: milliToQuantity(clampedMilli),
+            });
+          }
+        }
+      }
 
       const originalInvoiceData = {
         id: originalInvoice.id,
@@ -95,6 +148,8 @@ export const getCreditNoteFormData = createAuthenticatedAction(
           quantity_decimals: parseStoredDisplayPrefs(business.invoice_display_prefs).quantityDecimals,
         },
         creditNoteFormat: business.credit_note_number_prefix,
+        initialReason,
+        initialLines,
       };
     } catch (error: unknown) {
       if (error instanceof ActionError) throw error;
