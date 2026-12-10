@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type TransitionStartFunction } from 'react';
-import { useRouter } from 'next/navigation';
 import { updateBusinessSubscription } from '@/lib/actions/subscriptions/update-business-subscription';
 import { getBusinessSubscriptions } from '@/lib/actions/subscriptions/get-business-subscriptions';
 import { computeGraceEndsAt } from '@/lib/subscriptions/grace-period';
@@ -12,7 +11,6 @@ import { OVERRIDE_STATUSES, type OverrideStatus } from '@/lib/validations/admin-
 import type { BusinessItem, BizHistoryRow } from './types';
 
 export function useManageSubscription({ startTransition }: { startTransition: TransitionStartFunction }) {
-  const router = useRouter();
   const [selectedBiz, setSelectedBiz] = useState<BusinessItem | null>(null);
   const [bizHistory, setBizHistory] = useState<BizHistoryRow[]>([]);
   const [bizHistoryPage, setBizHistoryPage] = useState(1);
@@ -73,7 +71,6 @@ export function useManageSubscription({ startTransition }: { startTransition: Tr
 
       if (result.success) {
         setSelectedBiz(null);
-        router.refresh();
       } else {
         setOverrideError(result.error?.message || 'Failed to update subscription override.');
       }

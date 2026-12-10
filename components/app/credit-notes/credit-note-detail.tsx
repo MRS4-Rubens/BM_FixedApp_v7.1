@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle, Copy, Download, ExternalLink, FileCheck2, FileText, Printer, Receipt, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Ban, Check, CheckCircle, Copy, Download, ExternalLink, FileCheck2, FileText, Loader2, Printer, Receipt, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { CreditNotePrintView, CreditNotePrintViewProps } from './credit-note-print-view';
@@ -47,7 +47,8 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
   const isOwner = useIsOwner();
   const canEdit = useCanEdit();
   const [printSize, setPrintSize] = useState<'A4' | 'A5'>('A4');
-  const [isPending, setIsPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'finalize' | 'delete' | null>(null);
+  const isPending = pendingAction !== null;
   const [isDownloading, setIsDownloading] = useState(false);
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
@@ -97,19 +98,18 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
 
   const onConfirmFinalize = async () => {
     setMessage(null);
-    setIsPending(true);
+    setPendingAction('finalize');
     try {
       const res = await finalizeCreditNote({ id: creditNote.id });
       if (res.success) {
         setMessage({ type: 'success', text: `Credit note finalized as ${res.data.creditNoteNumber}` });
-        router.refresh();
       } else {
         setMessage({ type: 'error', text: res.error.message });
       }
     } catch {
       setMessage({ type: 'error', text: SERVER_UNREACHABLE_MESSAGE });
     } finally {
-      setIsPending(false);
+      setPendingAction(null);
     }
   };
 
@@ -119,7 +119,7 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
 
   const onConfirmDelete = async () => {
     setMessage(null);
-    setIsPending(true);
+    setPendingAction('delete');
     try {
       const res = await deleteCreditNoteDraft({ id: creditNote.id });
       if (res.success) {
@@ -130,7 +130,7 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
     } catch {
       setMessage({ type: 'error', text: SERVER_UNREACHABLE_MESSAGE });
     } finally {
-      setIsPending(false);
+      setPendingAction(null);
     }
   };
 
@@ -275,8 +275,17 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
                     onClick={handleDelete}
                     className="h-7 text-xs flex items-center gap-1.5"
                   >
-                    <Trash2 className="size-3.5" />
-                    Discard Draft
+                    {pendingAction === 'delete' ? (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" />
+                        Deleting...
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 className="size-3.5" />
+                        Discard Draft
+                      </>
+                    )}
                   </Button>
                   {isOwner ? (
                     <Button
@@ -285,8 +294,17 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
                       onClick={handleFinalize}
                       className="btn-shine-red h-7 text-xs flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white"
                     >
-                      <CheckCircle className="size-3.5" />
-                      Finalize & Lock
+                      {pendingAction === 'finalize' ? (
+                        <>
+                          <Loader2 className="size-3.5 animate-spin" />
+                          Finalizing...
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle className="size-3.5" />
+                          Finalize & Lock
+                        </>
+                      )}
                     </Button>
                   ) : (
                     <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1.5">
@@ -563,7 +581,6 @@ export function CreditNoteDetail({ creditNote }: CreditNoteDetailProps) {
           }}
           onSuccess={() => {
             setVoidDialogOpen(false);
-            router.refresh();
           }}
         />
       )}

@@ -36,8 +36,6 @@ export function DeleteDraftButton({
 
       if (redirectTo) {
         router.push(redirectTo);
-      } else {
-        router.refresh();
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to delete draft invoice.';

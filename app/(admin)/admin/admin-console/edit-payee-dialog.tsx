@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, type TransitionStartFunction } from 'react';
-import { useRouter } from 'next/navigation';
 import { Dialog } from '@base-ui/react/dialog';
 import { ModalHeader } from '@/components/ui/modal-header';
 import { QrCode, CreditCard, Loader2, Save, AlertCircle } from 'lucide-react';
@@ -24,7 +23,6 @@ export function EditPayeeDialog({
   isPending: externalPending,
   startTransition,
 }: EditPayeeDialogProps) {
-  const router = useRouter();
   const [localPending, setLocalPending] = useState(false);
   const isBusy = externalPending ?? localPending;
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +64,6 @@ export function EditPayeeDialog({
 
       if (result.success) {
         onOpenChange(false);
-        router.refresh();
       } else {
         setError(result.error?.message || 'Failed to update payee settings.');
       }

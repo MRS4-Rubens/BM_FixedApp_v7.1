@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, CheckCircle, CornerDownRight, Save } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle, CornerDownRight, Loader2, Save } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { finalizeCreditNote } from '@/lib/actions/credit-notes/finalize-credit-note';
@@ -119,6 +119,7 @@ export function CreditNoteForm({
   const anySelectable = selectableLines.some(isSelectable);
 
   const [isPending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<'draft' | 'finalize' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | undefined>(existingCreditNoteId);
 
@@ -196,6 +197,15 @@ export function CreditNoteForm({
 
   const displayedError = errorMessage ?? (preview.ok ? null : preview.message);
 
+  const lineCreditByOriginalId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!preview.ok) return map;
+    for (const line of preview.lines) {
+      map.set(line.originalLineItemId, line.lineTotalPaise);
+    }
+    return map;
+  }, [preview]);
+
   const handleSave = (shouldFinalize: boolean): void => {
     setErrorMessage(null);
 
@@ -214,6 +224,7 @@ export function CreditNoteForm({
       return;
     }
 
+    setPendingAction(shouldFinalize ? 'finalize' : 'draft');
     startTransition(async () => {
       try {
         const draftRes = await saveCreditNoteDraft({
@@ -245,6 +256,8 @@ export function CreditNoteForm({
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'An unexpected error occurred.';
         setErrorMessage(message);
+      } finally {
+        setPendingAction(null);
       }
     });
   };
@@ -287,8 +300,17 @@ export function CreditNoteForm({
                 onClick={() => handleSave(false)}
                 className="h-9 px-3.5 flex items-center gap-2 text-sm font-medium shadow-xs"
               >
-                <Save className="size-4 text-muted-foreground" />
-                Save as Draft
+                {isPending && pendingAction === 'draft' ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    Saving Draft...
+                  </>
+                ) : (
+                  <>
+                    <Save className="size-4 text-muted-foreground" />
+                    Save as Draft
+                  </>
+                )}
               </Button>
               {isOwner ? (
                 <Button
@@ -297,8 +319,17 @@ export function CreditNoteForm({
                   onClick={() => handleSave(true)}
                   className="btn-shine-red h-9 px-4 flex items-center gap-2 text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors"
                 >
-                  <CheckCircle className="size-4" />
-                  Finalize & Issue
+                  {isPending && pendingAction === 'finalize' ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Finalizing...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="size-4" />
+                      Finalize & Issue
+                    </>
+                  )}
                 </Button>
               ) : (
                 <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
@@ -493,9 +524,7 @@ export function CreditNoteForm({
                     remMilli,
                   ),
                 );
-                const lineCreditPaise = preview.ok
-                  ? preview.lines.find((l) => l.originalLineItemId === id)?.lineTotalPaise ?? 0
-                  : 0;
+                const lineCreditPaise = lineCreditByOriginalId.get(id) ?? 0;
                 const lineCreditRupees = lineCreditPaise / 100;
                 const rateRupees = item.original.unitPricePaise / 100;
                 const taxPercent = Number(item.original.taxRatePercentage);

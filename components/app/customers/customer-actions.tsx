@@ -6,7 +6,6 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { deactivateCustomer } from '@/lib/actions/customers/deactivate-customer';
 import { reactivateCustomer } from '@/lib/actions/customers/reactivate-customer';
 import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
-import { useRouter } from 'next/navigation';
 import { Power, PowerOff, UserCheck, UserX } from 'lucide-react';
 import { useCanEdit } from '@/components/app/current-user-role';
 
@@ -15,7 +14,6 @@ export function CustomerActions({ customerId, isActive }: { customerId: string; 
   const [loading, setLoading] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
 
   if (!canEdit) {
     return null;
@@ -33,9 +31,7 @@ export function CustomerActions({ customerId, isActive }: { customerId: string; 
         ? await deactivateCustomer({ id: customerId })
         : await reactivateCustomer({ id: customerId });
         
-      if (result.success) {
-        router.refresh();
-      } else {
+      if (!result.success) {
         setError(result.error.message || 'Action failed. Please try again.');
       }
     } catch {

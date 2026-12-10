@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { PackageCheck, PackageX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -13,7 +12,6 @@ import { useCanEdit } from '@/components/app/current-user-role';
 
 export function ProductActions({ product }: { product: typeof products.$inferSelect }) {
   const canEdit = useCanEdit();
-  const router = useRouter();
   const [isPending, setIsPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,9 +33,7 @@ export function ProductActions({ product }: { product: typeof products.$inferSel
         ? await deactivateProduct({ id: product.id })
         : await reactivateProduct({ id: product.id });
 
-      if (res.success) {
-        router.refresh();
-      } else {
+      if (!res.success) {
         setError(res.error.message || 'Action failed. Please try again.');
       }
     } catch {

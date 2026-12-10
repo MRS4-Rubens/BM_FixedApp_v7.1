@@ -1,13 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 import { processSubscriptionClaim } from '@/lib/actions/subscriptions/process-request';
 import { SERVER_UNREACHABLE_MESSAGE } from '@/lib/actions/_shared/client-errors';
 import type { PendingRequestItem } from './types';
 
 export function useClaimActions() {
-  const router = useRouter();
   // One shared transition for every admin action (as before the DEBT-003B split): while any approve, reject,
   // override save or refresh runs, all action buttons stay disabled.
   const [isTransitionPending, startTransition] = useTransition();
@@ -34,7 +32,6 @@ export function useClaimActions() {
       });
       if (result.success) {
         setApprovingClaimId(null);
-        router.refresh();
       } else {
         setApprovingClaimId(null);
         setClaimActionError(result.error?.message || 'Failed to approve claim.');
