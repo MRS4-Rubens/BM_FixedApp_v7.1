@@ -1,4 +1,6 @@
-import React from 'react';
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   getCreditNote: vi.fn(),
   getCurrentAppUser: vi.fn(),
   getCreditNoteFormData: vi.fn(),
+  deleteCreditNoteDraft: vi.fn(),
+  push: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
@@ -13,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push: mocks.push,
     replace: vi.fn(),
     refresh: vi.fn(),
     back: vi.fn(),
@@ -48,7 +52,7 @@ vi.mock('@/lib/actions/credit-notes/finalize-credit-note', () => ({
 }));
 
 vi.mock('@/lib/actions/credit-notes/delete-credit-note-draft', () => ({
-  deleteCreditNoteDraft: vi.fn(),
+  deleteCreditNoteDraft: mocks.deleteCreditNoteDraft,
 }));
 
 vi.mock('@/lib/actions/credit-notes/get-archived-credit-note-pdf-url', () => ({
@@ -189,6 +193,7 @@ describe('DEF-02: /credit-notes/[id] draft editing route and CreditNoteForm', ()
     expect(html).toContain('Finalize &amp; Issue');
     expect(html).toContain('Discard Draft');
     expect(html).toContain('value="2"');
+    expect(html).not.toContain('Internal Notes / Remarks');
   });
 
   it('renders CreditNoteDetail instead of edit form for finalized credit notes', async () => {
@@ -201,7 +206,7 @@ describe('DEF-02: /credit-notes/[id] draft editing route and CreditNoteForm', ()
     const html = renderToStaticMarkup(element);
 
     expect(mocks.getCreditNoteFormData).not.toHaveBeenCalled();
-    expect(html).not.toContain('Save Draft');
+    expect(html).not.toContain('Save as Draft');
     expect(html).not.toContain('Discard Draft');
     expect(html).toContain('CN-2026-0001');
   });
@@ -214,7 +219,7 @@ describe('DEF-02: /credit-notes/[id] draft editing route and CreditNoteForm', ()
     const html = renderToStaticMarkup(element);
 
     expect(mocks.getCreditNoteFormData).not.toHaveBeenCalled();
-    expect(html).not.toContain('Save Draft');
+    expect(html).not.toContain('Save as Draft');
     expect(html).toContain('DRAFT-CN-001');
   });
 
@@ -229,11 +234,11 @@ describe('DEF-02: /credit-notes/[id] draft editing route and CreditNoteForm', ()
     const element = await CreditNoteDetailPage({ params: Promise.resolve({ id: 'cn-draft-1' }) });
     const html = renderToStaticMarkup(element);
 
-    expect(html).not.toContain('Save Draft');
+    expect(html).not.toContain('Save as Draft');
     expect(html).toContain('DRAFT-CN-001');
   });
 
-  it('omits Discard Draft button when creating a brand-new draft (no existingCreditNoteId)', () => {
+  it('starts a new draft with unchecked items and no discard or row-delete buttons', () => {
     const html = renderToStaticMarkup(
       React.createElement(CreditNoteForm, {
         originalInvoice: BASE_FORM_DATA.originalInvoice,
@@ -243,7 +248,49 @@ describe('DEF-02: /credit-notes/[id] draft editing route and CreditNoteForm', ()
       }),
     );
 
-    expect(html).toContain('Save as Draft');
-    expect(html).not.toContain('Discard Draft');
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    const item = host.querySelector<HTMLInputElement>('tbody input[type="checkbox"]');
+    expect(item?.checked).toBe(false);
+    expect(host.querySelector('tbody button')).toBeNull();
+    const buttons = [...host.querySelectorAll('button')];
+    expect(buttons.find((button) => button.textContent === 'Save as Draft')?.disabled).toBe(true);
+    expect(buttons.some((button) => button.textContent === 'Discard Draft')).toBe(false);
+  });
+
+  it('confirms discard and disables save and finalization while the request is pending', async () => {
+    mocks.getCreditNote.mockResolvedValue({ success: true, data: BASE_CREDIT_NOTE });
+    mocks.getCurrentAppUser.mockResolvedValue({ business_id: 'biz-1', role: 'owner' });
+    mocks.getCreditNoteFormData.mockResolvedValue({ success: true, data: BASE_FORM_DATA });
+    const deletion = Promise.withResolvers<{ success: true }>();
+    mocks.deleteCreditNoteDraft.mockReturnValue(deletion.promise);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const button = (scope: ParentNode, label: string) =>
+      [...scope.querySelectorAll('button')].find((element) => element.textContent?.trim() === label)!;
+
+    try {
+      const page = await CreditNoteDetailPage({ params: Promise.resolve({ id: 'cn-draft-1' }) });
+      await act(async () => root.render(page));
+      await act(async () => button(host, 'Discard Draft').click());
+      const dialog = document.querySelector('[role="alertdialog"]')!;
+      expect(dialog).not.toBeNull();
+      expect(mocks.deleteCreditNoteDraft).not.toHaveBeenCalled();
+      await act(async () => button(dialog, 'Discard Draft').click());
+      expect(mocks.deleteCreditNoteDraft).toHaveBeenCalledExactlyOnceWith({ id: 'cn-draft-1' });
+      expect(button(host, 'Save as Draft').disabled).toBe(true);
+      expect(button(host, 'Finalize & Issue').disabled).toBe(true);
+      await act(async () => deletion.resolve({ success: true }));
+      expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/invoices/inv-1');
+    } finally {
+      await act(async () => {
+        deletion.resolve({ success: true });
+        root.unmount();
+      });
+      host.remove();
+      vi.unstubAllGlobals();
+    }
   });
 });

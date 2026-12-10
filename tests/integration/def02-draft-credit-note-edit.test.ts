@@ -342,6 +342,39 @@ describe('DEF-02: Draft credit note editing, clamping, and tenant isolation (PGl
       await getCreditNoteFormData({ invoiceId: inv1Id, creditNoteId: otherDraft.id }),
       'INVALID_STATUS',
     );
+    expectFailure(await deleteCreditNoteDraft({ id: otherDraft.id }), 'CANNOT_DELETE_FINALIZED');
+    const finalizedLines = await pg.query(
+      'SELECT id FROM credit_note_line_items WHERE credit_note_id = $1',
+      [otherDraft.id],
+    );
+    expect(finalizedLines.rows).toHaveLength(1);
+  });
+
+  it('keeps legacy drafts with unlinked lines out of the editor', async () => {
+    state.businessId = biz1;
+    const draft = expectSuccess(await saveCreditNoteDraft({
+      original_invoice_id: invOtherId,
+      reason: '01-sales-return',
+      issue_date: todayIst,
+      line_items: [{ original_line_item_id: lineOtherId, quantity: 1 }],
+    }));
+    // Recreate a row that could predate the NOT VALID linkage constraint.
+    await pg.exec('ALTER TABLE credit_note_line_items DROP CONSTRAINT cnli_original_line_required');
+    try {
+      await pg.query(
+        'UPDATE credit_note_line_items SET original_line_item_id = NULL WHERE credit_note_id = $1',
+        [draft.id],
+      );
+      expectFailure(
+        await getCreditNoteFormData({ invoiceId: invOtherId, creditNoteId: draft.id }),
+        'CREDIT_NOTE_UNLINKED_LINES',
+      );
+    } finally {
+      await pg.exec(
+        'ALTER TABLE credit_note_line_items ADD CONSTRAINT cnli_original_line_required CHECK (original_line_item_id IS NOT NULL) NOT VALID',
+      );
+      expectSuccess(await deleteCreditNoteDraft({ id: draft.id }));
+    }
   });
 
   it('rejects mismatched invoiceId and cross-tenant creditNoteId', async () => {
@@ -377,5 +410,6 @@ describe('DEF-02: Draft credit note editing, clamping, and tenant isolation (PGl
       await getCreditNoteFormData({ invoiceId: inv1Id, creditNoteId: draftBiz2.id }),
       'NOT_FOUND',
     );
+    expectFailure(await deleteCreditNoteDraft({ id: draftBiz2.id }), 'NOT_FOUND');
   });
 });

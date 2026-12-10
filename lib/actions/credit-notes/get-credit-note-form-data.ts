@@ -58,25 +58,21 @@ export const getCreditNoteFormData = createAuthenticatedAction(
           excludeCreditNoteId: input.creditNoteId,
         }),
         input.creditNoteId
-          ? Promise.all([
-              db
-                .select({
-                  id: creditNotes.id,
-                  original_invoice_id: creditNotes.original_invoice_id,
-                  lifecycle_status: creditNotes.lifecycle_status,
-                  reason: creditNotes.reason,
-                })
-                .from(creditNotes)
-                .where(and(eq(creditNotes.id, input.creditNoteId), eq(creditNotes.business_id, businessId))),
-              db
-                .select({
-                  original_line_item_id: creditNoteLineItems.original_line_item_id,
-                  quantity: creditNoteLineItems.quantity,
-                })
-                .from(creditNoteLineItems)
-                .where(eq(creditNoteLineItems.credit_note_id, input.creditNoteId))
-                .orderBy(creditNoteLineItems.sort_order),
-            ])
+          ? db
+              .select({
+                lifecycleStatus: creditNotes.lifecycle_status,
+                reason: creditNotes.reason,
+                originalLineItemId: creditNoteLineItems.original_line_item_id,
+                quantity: creditNoteLineItems.quantity,
+              })
+              .from(creditNotes)
+              .leftJoin(creditNoteLineItems, eq(creditNoteLineItems.credit_note_id, creditNotes.id))
+              .where(and(
+                eq(creditNotes.id, input.creditNoteId),
+                eq(creditNotes.business_id, businessId),
+                eq(creditNotes.original_invoice_id, originalInvoice.id),
+              ))
+              .orderBy(creditNoteLineItems.sort_order)
           : Promise.resolve(null),
       ]);
       if (businessRows.length === 0) throw new ActionError('Business not found.', { code: 'NOT_FOUND' });
@@ -86,27 +82,30 @@ export const getCreditNoteFormData = createAuthenticatedAction(
       let initialLines: Array<{ originalLineItemId: string; quantity: number }> | undefined;
 
       if (draftData) {
-        const [draftRows, draftLineRows] = draftData;
-        const draft = draftRows[0];
-        if (!draft || draft.original_invoice_id !== originalInvoice.id) {
+        const draft = draftData[0];
+        if (!draft) {
           throw new ActionError('Draft credit note not found.', { code: 'NOT_FOUND' });
         }
-        if (draft.lifecycle_status !== 'draft') {
+        if (draft.lifecycleStatus !== 'draft') {
           throw new ActionError('Finalized credit notes cannot be edited.', { code: 'INVALID_STATUS' });
         }
         initialReason = draft.reason as CreditNoteReasonCode;
         initialLines = [];
-        for (const line of draftLineRows) {
-          if (!line.original_line_item_id) continue;
-          const lineState = ctx.states.get(line.original_line_item_id);
-          if (!lineState) continue;
+        for (const line of draftData) {
+          const lineId = line.originalLineItemId;
+          const lineState = lineId ? ctx.states.get(lineId) : undefined;
+          if (!lineId || !lineState) {
+            throw new ActionError('This draft has items that could not be matched to the original invoice.', {
+              code: 'CREDIT_NOTE_UNLINKED_LINES',
+            });
+          }
           const remainingMilli = Math.max(0, lineState.original.quantityMilli - lineState.credited.quantityMilli);
           if (remainingMilli <= 0) continue;
           const draftMilli = quantityToMilli(Number(line.quantity));
           const clampedMilli = Math.min(Math.max(0, draftMilli), remainingMilli);
           if (clampedMilli > 0) {
             initialLines.push({
-              originalLineItemId: line.original_line_item_id,
+              originalLineItemId: lineId,
               quantity: milliToQuantity(clampedMilli),
             });
           }

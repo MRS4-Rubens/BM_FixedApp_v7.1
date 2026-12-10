@@ -137,6 +137,7 @@ export function CreditNoteForm({
 
   const [isPending, startTransition] = useTransition();
   const [pendingAction, setPendingAction] = useState<'draft' | 'finalize' | 'delete' | null>(null);
+  const mutationPending = isPending || pendingAction === 'delete';
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | undefined>(existingCreditNoteId);
@@ -333,7 +334,7 @@ export function CreditNoteForm({
                 <Button
                   type="button"
                   variant="destructive"
-                  disabled={isPending || pendingAction === 'delete'}
+                  disabled={mutationPending}
                   onClick={() => setDeleteConfirmOpen(true)}
                   className="h-9 px-3.5 flex items-center gap-2 text-sm font-medium shadow-xs"
                 >
@@ -353,7 +354,7 @@ export function CreditNoteForm({
               <Button
                 type="button"
                 variant="outline"
-                disabled={isPending || pendingAction === 'delete' || !preview.ok}
+                disabled={mutationPending || !preview.ok}
                 onClick={() => handleSave(false)}
                 className="h-9 px-3.5 flex items-center gap-2 text-sm font-medium shadow-xs"
               >
@@ -372,7 +373,7 @@ export function CreditNoteForm({
               {isOwner ? (
                 <Button
                   type="button"
-                  disabled={isPending || !preview.ok}
+                  disabled={mutationPending || !preview.ok}
                   onClick={() => handleSave(true)}
                   className="btn-shine-red h-9 px-4 flex items-center gap-2 text-sm font-semibold bg-red-600 hover:bg-red-700 text-white shadow-xs transition-colors"
                 >
@@ -506,19 +507,21 @@ export function CreditNoteForm({
             </p>
           </div>
 
-          <div>
-            <label className="text-[13px] font-semibold text-foreground block mb-1">Internal Notes / Remarks</label>
-            <input
-              type="text"
-              placeholder="e.g. 2 pens returned due to leaking ink, cash refunded"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full h-9 px-3 py-1.5 text-[15px] border border-border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition-colors"
-            />
-            <p className="text-[12px] text-muted-foreground mt-[3px]">
-              Internal reference notes recorded with this credit note.
-            </p>
-          </div>
+          {!existingCreditNoteId && (
+            <div>
+              <label className="text-[13px] font-semibold text-foreground block mb-1">Internal Notes / Remarks</label>
+              <input
+                type="text"
+                placeholder="e.g. 2 pens returned due to leaking ink, cash refunded"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full h-9 px-3 py-1.5 text-[15px] border border-border rounded-lg bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition-colors"
+              />
+              <p className="text-[12px] text-muted-foreground mt-[3px]">
+                Internal reference notes recorded with this credit note.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

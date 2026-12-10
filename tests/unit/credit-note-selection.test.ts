@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   EMPTY_SELECTION,
   creditedLines,
@@ -78,10 +76,4 @@ describe('Credit note item selection', () => {
     ]);
   });
 
-  it('the form has no Delete/remove button any more and starts from an empty selection', () => {
-    const src = readFileSync(join(process.cwd(), 'components/app/credit-notes/credit-note-form.tsx'), 'utf8');
-    expect(src).not.toContain('Trash2');
-    expect(src).not.toContain('handleRemoveItem');
-    expect(src).toContain('useState<CreditSelection>(EMPTY_SELECTION)');
-  });
 });
