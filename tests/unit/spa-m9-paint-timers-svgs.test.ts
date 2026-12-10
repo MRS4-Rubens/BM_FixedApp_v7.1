@@ -33,12 +33,12 @@ describe('SPA-M9: landing mobile GPU paint, timer cleanup, SVGs & font trim', ()
     expect(src.match(/setInterval\(/g)).toHaveLength(1);
   });
 
-  it('keeps only the 5 referenced SVG symbols on / and drops Lora italic weight', () => {
+  it('keeps only the 5 referenced SVG symbols and retains Lora italic for existing typography', () => {
     const page = read('app/(marketing)/page.tsx');
     const symbolIds = [...page.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);
     expect(symbolIds).toEqual(['check-circle', 'invoice', 'diamond', 'bell', 'thumbs-up']);
 
     const layout = read('app/layout.tsx');
-    expect(layout).not.toContain("'italic'");
+    expect(layout).toContain("style: ['normal', 'italic']");
   });
 });

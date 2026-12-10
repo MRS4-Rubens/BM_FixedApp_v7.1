@@ -54,12 +54,14 @@ export function LiveDashboard() {
   const [isInView, setIsInView] = useState(false)
   const [isPageVisible, setIsPageVisible] = useState(true)
   const [paused, setPaused] = useState(false)
-  const isActive = isInView && isPageVisible && !paused
   const areaGradient = useId()
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastRefreshAt = useRef<number | null>(null)
   const pulseTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const activityIdCounter = useRef(5)
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false)
+  const autoPaused = paused || prefersReducedMotion
+  const isActive = isInView && isPageVisible && !autoPaused
 
   useEffect(() => {
     const timers = pulseTimeouts.current
@@ -96,15 +98,16 @@ export function LiveDashboard() {
   }, [])
 
   useEffect(() => {
+    lastRefreshAt.current ??= Date.now()
     const handleVisibilityChange = () => {
       setIsPageVisible(document.visibilityState === 'visible')
     }
+    handleVisibilityChange()
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
   // Last updated timestamp state
-  const [lastRefresh, setLastRefresh] = useState<number>(() => Date.now())
   const [relativeTime, setRelativeTime] = useState('Just now')
   const [refreshSpin, setRefreshSpin] = useState(false)
 
@@ -146,14 +149,15 @@ export function LiveDashboard() {
 
   // Consolidated demo simulation loop (relative time, KPIs, sparkline, and activity feed)
   useEffect(() => {
-    if (!isActive || prefersReducedMotion) return
+    if (!isActive) return
     let tick = 0
     const timer = setInterval(() => {
       tick += 1
 
       // Relative time (every 2 ticks = 5s)
       if (tick % 2 === 0) {
-        const diffSeconds = Math.floor((Date.now() - lastRefresh) / 1000)
+        const now = Date.now()
+        const diffSeconds = Math.floor((now - (lastRefreshAt.current ?? now)) / 1000)
         if (diffSeconds < 10) {
           setRelativeTime('Just now')
         } else if (diffSeconds < 60) {
@@ -208,12 +212,11 @@ export function LiveDashboard() {
     }, 2500)
 
     return () => clearInterval(timer)
-  }, [isActive, prefersReducedMotion, lastRefresh])
+  }, [isActive])
 
   // Handle manual refresh button click
   const handleRefresh = () => {
-    setRefreshSpin(true)
-    setLastRefresh(Date.now())
+    lastRefreshAt.current = Date.now()
     setRelativeTime('Just now')
 
     // Vary values instantly
@@ -223,11 +226,14 @@ export function LiveDashboard() {
     setFollowups(prev => Math.max(0, prev + Math.floor(Math.random() * 3) - 1))
     setWeekRevenue(prev => Math.max(0, parseFloat((prev + (Math.random() * 0.3 - 0.15)).toFixed(1))))
 
-    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
-    refreshTimer.current = setTimeout(() => {
-      setRefreshSpin(false)
-      refreshTimer.current = null
-    }, 600)
+    if (!prefersReducedMotion) {
+      setRefreshSpin(true)
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current)
+      refreshTimer.current = setTimeout(() => {
+        setRefreshSpin(false)
+        refreshTimer.current = null
+      }, 600)
+    }
   }
 
   const linePoints = chartPoints.map(({ x, y }) => `${x},${y}`).join(' ')
@@ -276,13 +282,13 @@ export function LiveDashboard() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${paused ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-800'}`}>
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${paused ? 'bg-slate-500' : 'bg-emerald-600'}`} />
-                {paused ? 'Paused' : 'Live'}
+              <span role="status" className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${autoPaused ? 'bg-slate-100 text-slate-700' : 'bg-emerald-50 text-emerald-800'}`}>
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${autoPaused ? 'bg-slate-500' : 'bg-emerald-600'}`} />
+                {prefersReducedMotion ? 'Paused (reduced motion)' : paused ? 'Paused' : 'Live'}
               </span>
-              <button type="button" onClick={() => setPaused(value => !value)} className={controlStyle}>
-                {paused ? <Play aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
-                {paused ? 'Resume' : 'Pause'}
+              <button type="button" disabled={prefersReducedMotion} onClick={() => setPaused(value => !value)} className={`${controlStyle} disabled:cursor-not-allowed disabled:opacity-60`}>
+                {autoPaused ? <Play aria-hidden="true" className="size-3.5" /> : <Pause aria-hidden="true" className="size-3.5" />}
+                {autoPaused ? 'Resume' : 'Pause'}
               </button>
               <button type="button" onClick={handleRefresh} className={controlStyle}>
                 <RefreshCw aria-hidden="true" className={`size-3.5 motion-safe:transition-transform motion-safe:duration-500 ${refreshSpin ? 'motion-safe:rotate-180' : ''}`} />
