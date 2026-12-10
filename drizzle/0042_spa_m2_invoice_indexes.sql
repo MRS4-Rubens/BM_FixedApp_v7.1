@@ -1,0 +1,4 @@
+DROP INDEX "invoices_archival_retry_idx";--> statement-breakpoint
+CREATE INDEX "invoices_biz_lifecycle_finalized_at_idx" ON "invoices" USING btree ("business_id","lifecycle_status","finalized_at" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "invoices_biz_open_payment_status_idx" ON "invoices" USING btree ("business_id","payment_status") WHERE "invoices"."lifecycle_status" = 'finalized' AND "invoices"."payment_status" IN ('unpaid', 'partially_paid', 'overdue');--> statement-breakpoint
+CREATE INDEX "invoices_archival_retry_idx" ON "invoices" USING btree ("finalized_at") WHERE "invoices"."lifecycle_status" = 'finalized' AND "invoices"."archival_status" IN ('pending', 'failed') AND "invoices"."archival_attempts" < 5;

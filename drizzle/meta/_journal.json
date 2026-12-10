@@ -295,6 +295,13 @@
       "when": 1796849562077,
       "tag": "0041_spa_h8_invoices_due_date_open_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796909079967,
+      "tag": "0042_spa_m2_invoice_indexes",
+      "breakpoints": true
     }
   ]
 }

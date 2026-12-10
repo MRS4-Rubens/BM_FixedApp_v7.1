@@ -69,13 +69,23 @@ export const invoices = pgTable('invoices', {
   index('invoices_archival_status_idx').on(table.archival_status),
   // DB-005: tenant-safe customer joins + referencing side of the composite FK invoices_customer_same_biz.
   index('invoices_biz_customer_idx').on(table.business_id, table.customer_id),
-  // DB-005: partial index matching the archival-retry cron predicate (keep predicate identical to the cron query).
+  // SPA-M2: partial index matching the archival-retry cron predicate (excluding drafts).
   index('invoices_archival_retry_idx')
     .on(table.finalized_at)
-    .where(sql`${table.archival_status} IN ('pending', 'failed') AND ${table.archival_attempts} < 5`),
+    .where(sql`${table.lifecycle_status} = 'finalized' AND ${table.archival_status} IN ('pending', 'failed') AND ${table.archival_attempts} < 5`),
   // SPA-H8: partial index matching daily-notifications loadMoney() predicate on due_date.
   index('invoices_due_date_open_idx')
     .on(table.due_date)
+    .where(sql`${table.lifecycle_status} = 'finalized' AND ${table.payment_status} IN ('unpaid', 'partially_paid', 'overdue')`),
+  // SPA-M2: dashboard latest finalized invoices per business.
+  index('invoices_biz_lifecycle_finalized_at_idx').on(
+    table.business_id,
+    table.lifecycle_status,
+    table.finalized_at.desc(),
+  ),
+  // SPA-M2: partial open-invoice status filter per business.
+  index('invoices_biz_open_payment_status_idx')
+    .on(table.business_id, table.payment_status)
     .where(sql`${table.lifecycle_status} = 'finalized' AND ${table.payment_status} IN ('unpaid', 'partially_paid', 'overdue')`),
   index('invoices_biz_lifecycle_date_idx').on(
     table.business_id,
