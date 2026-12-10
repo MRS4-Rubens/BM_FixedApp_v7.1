@@ -32,6 +32,7 @@ export const getTopCustomers = createAuthenticatedAction(
       });
     }
 
+    const { startDate, endDate, limit } = input;
     const result = await db.execute(sql`
       WITH inv_agg AS (
         SELECT
@@ -45,7 +46,7 @@ export const getTopCustomers = createAuthenticatedAction(
         LEFT JOIN customers c ON i.customer_id = c.id AND c.business_id = i.business_id
         WHERE i.business_id = ${businessId}::uuid
           AND i.lifecycle_status = 'finalized'
-          AND i.invoice_date BETWEEN ${input.startDate}::date AND ${input.endDate}::date
+          AND i.invoice_date BETWEEN ${startDate}::date AND ${endDate}::date
         GROUP BY i.customer_id, c.name, c.gstin, cust_key
       ),
       cn_agg AS (
@@ -57,7 +58,7 @@ export const getTopCustomers = createAuthenticatedAction(
         WHERE cn.business_id = ${businessId}::uuid
           AND cn.lifecycle_status = 'finalized'
           AND cn.status = 'active'
-          AND cn.issue_date BETWEEN ${input.startDate}::date AND ${input.endDate}::date
+          AND cn.issue_date BETWEEN ${startDate}::date AND ${endDate}::date
         GROUP BY 1
       )
       SELECT
@@ -69,7 +70,7 @@ export const getTopCustomers = createAuthenticatedAction(
       LEFT JOIN cn_agg cn ON cn.cust_key = inv.cust_key
       WHERE (inv.total_revenue_paise - coalesce(cn.total_credited_paise, 0)) > 0
       ORDER BY total_revenue_paise DESC, inv.customer_name ASC, inv.cust_key ASC
-      LIMIT ${input.limit}
+      LIMIT ${limit}
     `);
 
     return (result.rows as Array<Record<string, unknown>>).map((row) => ({

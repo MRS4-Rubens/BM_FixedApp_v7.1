@@ -33,6 +33,7 @@ export const getTopProducts = createAuthenticatedAction(
       });
     }
 
+    const { startDate, endDate, limit } = input;
     const result = await db.execute(sql`
       WITH inv_agg AS (
         SELECT
@@ -50,7 +51,7 @@ export const getTopProducts = createAuthenticatedAction(
         LEFT JOIN products p ON ili.product_id = p.id AND p.business_id = i.business_id
         WHERE i.business_id = ${businessId}::uuid
           AND i.lifecycle_status = 'finalized'
-          AND i.invoice_date BETWEEN ${input.startDate}::date AND ${input.endDate}::date
+          AND i.invoice_date BETWEEN ${startDate}::date AND ${endDate}::date
         GROUP BY ili.product_id, p.name, p.hsn_sac_code, prod_key
       ),
       cn_agg AS (
@@ -88,7 +89,7 @@ export const getTopProducts = createAuthenticatedAction(
         WHERE cn.business_id = ${businessId}::uuid
           AND cn.lifecycle_status = 'finalized'
           AND cn.status = 'active'
-          AND cn.issue_date BETWEEN ${input.startDate}::date AND ${input.endDate}::date
+          AND cn.issue_date BETWEEN ${startDate}::date AND ${endDate}::date
         GROUP BY 1
       )
       SELECT
@@ -102,7 +103,7 @@ export const getTopProducts = createAuthenticatedAction(
       WHERE (inv.total_revenue_paise - coalesce(cn.total_revenue_paise, 0)) > 0
         AND (inv.total_quantity - coalesce(cn.total_quantity, 0)) > 0
       ORDER BY total_revenue_paise DESC, total_quantity DESC, inv.product_name ASC, inv.prod_key ASC
-      LIMIT ${input.limit}
+      LIMIT ${limit}
     `);
 
     return (result.rows as Array<Record<string, unknown>>).map((row) => ({

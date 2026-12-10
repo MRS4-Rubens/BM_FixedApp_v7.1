@@ -9,7 +9,7 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
  * instead of `/^(\d{4})-(\d{2})-(\d{2})$/`, causing plain ISO calendar date strings to bypass the direct match.
  */
 describe('POL-01: InvoiceList formatDate matches YYYY-MM-DD digit pattern', () => {
-  const src = read('app/(app)/invoices/client.tsx');
+  const src = read('lib/invoices/list-format.ts');
 
   it('uses \\d digit escapes in the plain ISO date regex', () => {
     expect(src).toContain('/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(dateInput)');

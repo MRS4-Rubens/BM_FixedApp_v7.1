@@ -67,10 +67,10 @@ describe('SPA-M1: route loading skeletons & list row prefetch={false}', () => {
   });
 
   it.each([
-    { file: 'app/(app)/invoices/client.tsx', minRowLinks: 16 },
+    { file: 'app/(app)/invoices/client.tsx', minRowLinks: 10 },
+    { file: 'components/app/credit-notes/credit-notes-list.tsx', minRowLinks: 6 },
     { file: 'components/app/customers/customers-client.tsx', minRowLinks: 1 },
     { file: 'components/app/products/products-client.tsx', minRowLinks: 1 },
-    { file: 'app/(app)/credit-notes/page.tsx', minRowLinks: 5 },
   ])('sets prefetch={false} on all dynamic row <Link>s in $file', ({ file, minRowLinks }) => {
     const links = inspectLinks(file);
     const dynamicRowLinks = links.filter((l) => l.hrefText.includes('${'));
