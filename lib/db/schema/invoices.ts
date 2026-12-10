@@ -81,7 +81,7 @@ export const invoices = pgTable('invoices', {
   index('invoices_biz_lifecycle_finalized_at_idx').on(
     table.business_id,
     table.lifecycle_status,
-    table.finalized_at.desc(),
+    table.finalized_at.desc().nullsFirst(),
   ),
   // SPA-M2: partial open-invoice status filter per business.
   index('invoices_biz_open_payment_status_idx')
