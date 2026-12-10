@@ -299,7 +299,11 @@ describe('SPA-M2: pagination count optimization & equivalence (PGlite)', () => {
     }
   });
 
-  it('maintains strict business isolation and invoice filter/search totals across two businesses', async () => {
+  it('maintains strict business isolation and invoice filter/search totals across two businesses', async ({ onTestFinished }) => {
+    // Undated drafts appear only in the current month. Keep the fixture's December period current.
+    vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    onTestFinished(() => { vi.useRealTimers(); });
+
     state.businessId = biz1;
     const biz1Inv = await listInvoices({ month: 12, year: 2026, status: 'all' });
     const biz1Paid = await listInvoices({ month: 11, year: 2026, status: 'paid' });
