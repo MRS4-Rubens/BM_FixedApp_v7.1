@@ -1,6 +1,6 @@
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
-import { db } from '@/lib/db/client';
+import { db, type DbTransaction } from '@/lib/db/client';
 import { businesses, invoices, invoiceLineItems, payments, creditNotes, creditNoteLineItems } from '@/lib/db/schema';
 import { eq, and, between, asc, sql } from 'drizzle-orm';
 import { exportRangeSchema } from '@/lib/validations/export';
@@ -73,21 +73,13 @@ type ItrExportRangeInput = {
   readonly label: string;
 };
 
-export async function buildItrExportData(
-  business: ItrBusinessMeta,
+async function readItrRows(
+  tx: DbTransaction,
+  businessId: string,
   input: ItrExportRangeInput,
-): Promise<ItrExportData> {
-  const businessId = business.id;
-
-  // 1. Fetch invoices, credit notes, SQL-grouped rate buckets, and SQL-grouped payments in parallel
-  const [
-    rawInvoices,
-    groupedInvoiceRateRows,
-    rawCreditNotes,
-    groupedCnRateRows,
-    groupedPaymentRows,
-  ] = await Promise.all([
-    db
+) {
+  return [
+    await tx
       .select({
         id: invoices.id,
         invoice_number: invoices.invoice_number,
@@ -109,7 +101,7 @@ export async function buildItrExportData(
       )
       .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number)),
 
-    db
+    await tx
       .select({
         invoice_id: invoiceLineItems.invoice_id,
         tax_rate_percentage: invoiceLineItems.tax_rate_percentage,
@@ -126,7 +118,7 @@ export async function buildItrExportData(
       )
       .groupBy(invoiceLineItems.invoice_id, invoiceLineItems.tax_rate_percentage),
 
-    db
+    await tx
       .select({
         id: creditNotes.id,
         original_invoice_id: creditNotes.original_invoice_id,
@@ -145,7 +137,7 @@ export async function buildItrExportData(
         ),
       ),
 
-    db
+    await tx
       .select({
         credit_note_id: creditNoteLineItems.credit_note_id,
         tax_rate_percentage: creditNoteLineItems.tax_rate_percentage,
@@ -163,7 +155,7 @@ export async function buildItrExportData(
       )
       .groupBy(creditNoteLineItems.credit_note_id, creditNoteLineItems.tax_rate_percentage),
 
-    db
+    await tx
       .select({
         invoice_id: payments.invoice_id,
         payment_method: payments.payment_method,
@@ -181,7 +173,24 @@ export async function buildItrExportData(
         ),
       )
       .groupBy(payments.invoice_id, payments.payment_method, payments.kind),
-  ]);
+  ] as const;
+}
+
+export async function buildItrExportData(
+  business: ItrBusinessMeta,
+  input: ItrExportRangeInput,
+): Promise<ItrExportData> {
+  // The listed documents and their grouped totals must use the same snapshot.
+  const [
+    rawInvoices,
+    groupedInvoiceRateRows,
+    rawCreditNotes,
+    groupedCnRateRows,
+    groupedPaymentRows,
+  ] = await db.transaction(
+    (tx) => readItrRows(tx, business.id, input),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 
   // Group SQL-aggregated rate buckets by invoice_id and tax_rate_percentage
   const invoiceRateMap = new Map<string, Record<number, number>>();

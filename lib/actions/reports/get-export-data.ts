@@ -1,6 +1,6 @@
 import { createAuthenticatedAction } from '@/lib/actions/_shared/create-action';
 import { ActionError } from '@/lib/actions/_shared/errors';
-import { db } from '@/lib/db/client';
+import { db, type DbTransaction } from '@/lib/db/client';
 import { businesses, invoices, invoiceLineItems, creditNotes, creditNoteLineItems } from '@/lib/db/schema';
 import { eq, and, between, asc, sql } from 'drizzle-orm';
 import { exportRangeSchema } from '@/lib/validations/export';
@@ -77,20 +77,13 @@ type SalesRegisterExportRangeInput = {
   readonly label: string;
 };
 
-export async function buildSalesRegisterExportData(
-  business: SalesRegisterBusinessMeta,
+async function readSalesRegisterRows(
+  tx: DbTransaction,
+  businessId: string,
   input: SalesRegisterExportRangeInput,
-): Promise<ExportData> {
-  const businessId = business.id;
-
-  // 1. Fetch finalized invoices, credit notes, and SQL-grouped HSN summaries in parallel
-  const [
-    rawInvoices,
-    groupedInvoiceHsnRows,
-    rawCreditNotes,
-    groupedCnHsnRows,
-  ] = await Promise.all([
-    db
+) {
+  return [
+    await tx
       .select({
         id: invoices.id,
         invoice_number: invoices.invoice_number,
@@ -116,7 +109,7 @@ export async function buildSalesRegisterExportData(
       )
       .orderBy(asc(invoices.invoice_date), asc(invoices.invoice_number)),
 
-    db
+    await tx
       .select({
         hsn_sac_code: invoiceLineItems.hsn_sac_code,
         description: sql<string>`min(${invoiceLineItems.description})`,
@@ -143,7 +136,7 @@ export async function buildSalesRegisterExportData(
         invoiceLineItems.tax_rate_percentage,
       ),
 
-    db
+    await tx
       .select({
         id: creditNotes.id,
         credit_note_number: creditNotes.credit_note_number,
@@ -166,7 +159,7 @@ export async function buildSalesRegisterExportData(
       )
       .orderBy(asc(creditNotes.issue_date), asc(creditNotes.credit_note_number)),
 
-    db
+    await tx
       .select({
         hsn_sac_code: creditNoteLineItems.hsn_sac_code,
         description: sql<string>`min(${creditNoteLineItems.description})`,
@@ -193,7 +186,23 @@ export async function buildSalesRegisterExportData(
         creditNoteLineItems.unit_of_measurement,
         creditNoteLineItems.tax_rate_percentage,
       ),
-  ]);
+  ] as const;
+}
+
+export async function buildSalesRegisterExportData(
+  business: SalesRegisterBusinessMeta,
+  input: SalesRegisterExportRangeInput,
+): Promise<ExportData> {
+  // The listed documents and their grouped totals must use the same snapshot.
+  const [
+    rawInvoices,
+    groupedInvoiceHsnRows,
+    rawCreditNotes,
+    groupedCnHsnRows,
+  ] = await db.transaction(
+    (tx) => readSalesRegisterRows(tx, business.id, input),
+    { isolationLevel: 'repeatable read', accessMode: 'read only' },
+  );
 
   // 2. Merge SQL-grouped HSN Summary
   const hsnMap = new Map<string, ExportHsnSummary>();
