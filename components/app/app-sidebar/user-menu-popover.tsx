@@ -31,7 +31,7 @@ export function UserMenuPopover({
   return (
     <div
       className={cn(
-        'relative min-h-16 shrink-0 border-t border-border/40 transition-all duration-300 z-20',
+        'relative min-h-16 shrink-0 border-t border-border/40 transition-colors duration-200 z-20',
         isCollapsed ? 'p-1.5' : 'px-3 py-2',
       )}
       ref={userMenuRef}
@@ -41,7 +41,7 @@ export function UserMenuPopover({
         type="button"
         onClick={() => setUserMenuOpen((prev) => !prev)}
         className={cn(
-          'group/user flex items-center rounded-xl transition-all duration-200 cursor-pointer w-full text-left focus:outline-none focus:ring-2 focus:ring-indigo-500/20',
+          'group/user flex items-center rounded-xl transition-colors duration-200 cursor-pointer w-full text-left focus:outline-none focus:ring-2 focus:ring-indigo-500/20',
           isCollapsed
             ? 'justify-center p-1.5 hover:bg-accent/60'
             : 'p-1.5 hover:bg-accent/60 gap-2',
@@ -58,8 +58,8 @@ export function UserMenuPopover({
 
         <div
           className={cn(
-            'min-w-0 flex-1 flex flex-col items-start leading-none transition-all duration-300 ease-in-out origin-left overflow-hidden whitespace-nowrap',
-            isCollapsed ? 'opacity-0 max-w-0' : 'opacity-100 max-w-36',
+            'min-w-0 flex-1 flex flex-col items-start leading-none transition-opacity duration-200 ease-in-out origin-left overflow-hidden whitespace-nowrap',
+            isCollapsed ? 'opacity-0 w-0 pointer-events-none' : 'opacity-100',
           )}
         >
           <p className="truncate max-w-full text-sm font-bold text-slate-800 dark:text-slate-200 leading-tight">
@@ -76,7 +76,7 @@ export function UserMenuPopover({
       {userMenuOpen && (
         <div
           className={cn(
-            'absolute z-50 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-xl p-2 shadow-2xl shadow-indigo-500/10 transition-all duration-150 animate-in fade-in-0 zoom-in-95',
+            'absolute z-50 rounded-2xl border border-border/70 bg-card/95 backdrop-blur-xl p-2 shadow-2xl shadow-indigo-500/10 transition-[opacity,transform] duration-150 animate-in fade-in-0 zoom-in-95',
             isCollapsed
               ? 'left-[72px] bottom-1 w-64'
               : 'bottom-full mb-2 left-1.5 right-1.5 min-w-[190px]',
