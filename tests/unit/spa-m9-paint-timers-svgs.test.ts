@@ -8,9 +8,10 @@ const read = (rel: string) => fs.readFileSync(path.resolve(ROOT, rel), 'utf8');
 describe('SPA-M9: landing mobile GPU paint, timer cleanup, SVGs & font trim', () => {
   it('replaces .orb blur(80px) & floatOrb and removes permanent will-change on .card-hover', () => {
     const css = read('app/globals.css');
-    expect(css).not.toContain('blur(80px)');
-    expect(css).not.toContain('floatOrb');
-    expect(css).toMatch(/\.orb-3\s*\{[^}]*radial-gradient/);
+    const marketingCss = read('app/(marketing)/marketing.css');
+    expect(css + marketingCss).not.toContain('blur(80px)');
+    expect(css + marketingCss).not.toContain('floatOrb');
+    expect(marketingCss).toMatch(/\.orb-3\s*\{[^}]*radial-gradient/);
     expect(css).toMatch(/\.card-hover\s*\{[^}]*\}/);
     expect(css).not.toMatch(/\.card-hover\s*\{[^}]*will-change/);
   });

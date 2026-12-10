@@ -45,7 +45,26 @@ describe('SPA-P1: marketing CSS split and dead rule pruning', () => {
     expect(marketingCss).toContain('.orb');
     expect(marketingCss).toContain('.orb-3');
     expect(marketingCss).toContain('.reveal');
-    expect(marketingCss).toContain('.reveal.in');
+    expect(marketingCss).toMatch(/\.reveal(?::where\(\.in\)|\.in)\s*\{/);
     expect(marketingLayout).toContain("import './marketing.css'");
+  });
+
+  it('defines every motion-safe pulse referenced by How It Works in the marketing layout', () => {
+    const steps = readSrc('components/landing/how-it-works.tsx');
+    const pulses = [...steps.matchAll(/motion-safe:[^'"]*animate-\[(pulseRing[A-Za-z]+)_/g)].map((match) => match[1]);
+    expect(pulses).toHaveLength(4);
+    for (const pulse of pulses) {
+      expect(marketingCss).toContain(`@keyframes ${pulse}`);
+      expect(globalsCss).not.toContain(`@keyframes ${pulse}`);
+    }
+  });
+
+  it('retains the live CTA hover glow and leaves pricing card transitions to the shared hover style', () => {
+    expect(readSrc('components/landing/pricing-section.tsx')).toContain('glow-btn');
+    expect(readSrc('components/landing/calculator-section.tsx')).toContain('glow-btn');
+    expect(marketingCss).toMatch(/\.glow-btn:hover[^{}]*\{[^}]*box-shadow:/);
+    expect(marketingCss).not.toMatch(/\n\.reveal\s*\{[^}]*transition:/);
+    expect(marketingCss).toMatch(/:where\(\.reveal\)\s*\{[^}]*transition:/);
+    expect(marketingCss).toMatch(/\.reveal:where\(\.in\)\s*\{[^}]*opacity:\s*1/);
   });
 });
