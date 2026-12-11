@@ -106,6 +106,12 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
           font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
         }
 
+        @media screen {
+          .template-3-root { padding: 12px; }
+          .template-3-root [data-preview-bank] { padding-inline-start: 5px; }
+          .template-3-root [data-hdr="meta"] > :last-child { align-self: start; }
+        }
+
         @media print {
           @page { size: auto; margin: 0.6cm; }
           body { background-color: white !important; }
@@ -323,6 +329,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
             {/* Left: Bank Details (Spanning from S.No to Qty with ZERO left border) */}
             <td
               colSpan={(showHsn ? 1 : 0) + 3}
+              data-preview-bank
               className="py-[3px] px-1 text-[12px] font-bold text-[#0e3f94] align-bottom border-r-2 border-slate-500 border-l-0"
             >
               <div className="space-y-[1px]">

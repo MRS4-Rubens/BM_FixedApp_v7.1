@@ -88,6 +88,12 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
           font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
         }
 
+        @media screen {
+          .template-1-root { padding: 12px; }
+          .template-1-root [data-preview-bank] { margin-inline-start: 2px; }
+          .template-1-root [data-preview-totals] { margin-inline-end: 1px; }
+        }
+
         @media print {
           @page { size: auto; margin: 0.6cm; }
           body { background-color: white !important; }
@@ -239,7 +245,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       <div className="grid grid-cols-12 gap-3 mb-3 items-start">
         {/* Left: Bank Details */}
-        <div className="col-span-5 border border-slate-400 rounded-md py-[3px] px-1 bg-slate-100/70 text-[12px] space-y-[1px]">
+        <div data-preview-bank className="col-span-5 border border-slate-400 rounded-md py-[3px] px-1 bg-slate-100/70 text-[12px] space-y-[1px]">
           <p className="font-black text-slate-950 uppercase text-[13px] border-b border-slate-300 pb-[1px] mb-[3px]">Bank Details</p>
           {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
             <>
@@ -268,7 +274,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
         </div>
 
         {/* Right: Invoice Summary (Expanded to col-span-7) */}
-        <div className="col-span-7 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[11px]">
+        <div data-preview-totals className="col-span-7 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[11px]">
           <div className="flex justify-between py-[3px] px-3 border-b border-slate-300">
             <span className="text-slate-800 font-bold">Taxable Value</span>
             <span className="text-[12px] font-mono font-black text-slate-950 whitespace-nowrap pl-3">{formatPaiseAsInr(invoice.subtotal_paise)}</span>
