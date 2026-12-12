@@ -5,8 +5,6 @@ import {
   availableNameWidthPx,
   fitBrandName,
   INVOICE_LOGO_BOX_PX,
-  MAX_SINGLE_LINE_PX_WITH_LOGO,
-  MAX_SINGLE_LINE_PX_WITHOUT_LOGO,
   type BrandNameLayout,
 } from '@/lib/invoices/brand-name-fit';
 
@@ -27,7 +25,7 @@ export function InvoiceHeaderLogo({ src }: { src: string }) {
 
 export function TaxInvoiceHeading({ className }: { className: string }) {
   return (
-    <h2 className={`whitespace-nowrap text-[13px] font-black uppercase leading-tight tracking-[0.12em] underline decoration-1 underline-offset-[3px] ${className}`}>
+    <h2 className={`whitespace-nowrap text-[14px] font-black uppercase leading-tight tracking-[0.12em] underline decoration-1 underline-offset-[3px] ${className}`}>
       <span className="-mr-[0.12em]">TAX INVOICE</span>
     </h2>
   );
@@ -37,7 +35,6 @@ export function TaglinePill({ text, tone }: { text: string; tone: TaglineTone })
   if (!text) {
     return null;
   }
-  const sizeClass = text.length > 60 ? 'text-[11px]' : 'text-[12px]';
   const toneClass =
     tone === 'black'
       ? 'border-black text-black'
@@ -48,7 +45,7 @@ export function TaglinePill({ text, tone }: { text: string; tone: TaglineTone })
   return (
     <span
       data-hdr="pill"
-      className={`inline-block max-w-full rounded-full border bg-white px-3 py-[2px] font-semibold uppercase tracking-wide leading-tight whitespace-nowrap ${sizeClass} ${toneClass}`}
+      className={`inline-block max-w-full rounded-full border bg-white px-3 py-[2px] font-semibold uppercase tracking-wide leading-tight whitespace-nowrap text-[12px] ${toneClass}`}
     >
       {text}
     </span>
@@ -155,10 +152,8 @@ export function BrandLockup({
   children?: ReactNode;
 }) {
   const logoWidth = logoSrc ? INVOICE_LOGO_BOX_PX : null;
-  // One-line names may grow to 32px beside a logo, 28px without one (multi-line sizes are unchanged).
-  const sizeCap = { maxSingleLinePx: logoSrc ? MAX_SINGLE_LINE_PX_WITH_LOGO : MAX_SINGLE_LINE_PX_WITHOUT_LOGO };
-  const wide = fitBrandName(name, availableNameWidthPx(A4_HEADER_WIDTH_PX, logoWidth), sizeCap);
-  const narrow = fitBrandName(name, availableNameWidthPx(A5_HEADER_WIDTH_PX, logoWidth), sizeCap);
+  const wide = fitBrandName(name, availableNameWidthPx(A4_HEADER_WIDTH_PX, logoWidth));
+  const narrow = fitBrandName(name, availableNameWidthPx(A5_HEADER_WIDTH_PX, logoWidth));
   const sameLayout = wide.fontPx === narrow.fontPx && wide.lines.join('\n') === narrow.lines.join('\n');
 
   const renderName = (layout: BrandNameLayout, visibility: string) => (

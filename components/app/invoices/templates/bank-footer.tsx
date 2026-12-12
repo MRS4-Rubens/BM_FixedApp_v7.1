@@ -9,12 +9,12 @@ export function BankFooter({ invoice }: { invoice: BankFooterInvoice }) {
 
   return (
     <div className="text-[12px] font-bold leading-[1.38]">
-      <p data-bank-heading className="mb-[3px] w-fit border-b border-current pb-px text-[13px] font-black">
+      <p data-bank-heading className="mb-[3px] w-fit border-b border-current pb-px text-[14px] font-black">
         BANK DETAILS:
       </p>
       {bank && <p className="[overflow-wrap:anywhere]">Bank Name: <strong className="text-slate-950">{bank}</strong></p>}
       {(account || ifsc) && (
-        <div data-bank-identifiers className="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-0.5 overflow-hidden text-[11px]">
+        <div data-bank-identifiers className="mt-0.5 flex flex-wrap items-baseline gap-x-4 gap-y-0.5 overflow-hidden text-[12px]">
           {account && <p className="max-w-full [overflow-wrap:anywhere]">Account No: <strong className="font-mono text-slate-950">{account}</strong></p>}
           {ifsc && (
             <p className={account
@@ -26,7 +26,7 @@ export function BankFooter({ invoice }: { invoice: BankFooterInvoice }) {
         </div>
       )}
       {!bank && !account && !ifsc && <p className="font-normal text-slate-600 italic">Bank details not configured</p>}
-      <p className="mt-1 border-t border-slate-400 pt-1 text-[11.5px] leading-[1.35]">
+      <p className="mt-1 border-t border-slate-400 pt-1 text-[12px] leading-[1.35]">
         Amount in Words: <em className="text-slate-950">{amountInWordsFromPaise(invoice.grand_total_paise)}.</em>
       </p>
     </div>

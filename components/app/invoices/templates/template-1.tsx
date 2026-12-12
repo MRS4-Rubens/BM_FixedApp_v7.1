@@ -110,11 +110,11 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
           <div className="flex items-center gap-[3px] mb-[1px]">
             {logoSrc && <InvoiceHeaderLogo src={logoSrc} />}
             <div className="leading-tight space-y-[2px] flex-1">
-              <h1 className="text-[25px] font-black tracking-tight text-slate-950 uppercase leading-tight">
+              <h1 className="text-[26px] font-black tracking-tight text-slate-950 uppercase leading-tight">
                 {invoice.business_name}
               </h1>
               {invoice.nature_of_business && (
-                <p className="text-[11.5px] font-bold text-slate-700 uppercase tracking-wider">
+                <p className="text-[12px] font-bold text-slate-700 uppercase tracking-wider">
                   ({invoice.nature_of_business})
                 </p>
               )}
@@ -139,13 +139,13 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
 
         {/* Right: TAX INVOICE Badge & Invoice Meta */}
         <div className="flex flex-col items-end shrink-0 space-y-[3px]">
-          <div className="border-2 border-slate-900 px-4 py-[3px] text-[11px] font-black uppercase tracking-widest text-slate-950 bg-slate-100 rounded">
+          <div className="border-2 border-slate-900 px-4 py-[3px] text-[14px] font-black uppercase tracking-widest text-slate-950 bg-slate-100 rounded">
             TAX INVOICE
           </div>
           <div className="text-right text-[12px] space-y-[1.5px] pt-[2px] leading-tight">
             <p className="leading-tight"><span className="text-slate-700 font-bold">Invoice No:</span> <strong className="font-mono font-black text-slate-950 uppercase">{invoice.invoice_number}</strong></p>
             <p className="leading-tight"><span className="text-slate-700 font-bold">Date:</span> <strong className="text-slate-950 font-bold">{invoice.invoice_date ? formatIstDate(invoice.invoice_date) : '—'}</strong></p>
-            <p className="leading-tight"><span className="text-slate-700 font-bold">Supply:</span> <span className="font-black text-slate-900 bg-slate-200 border border-slate-300 px-2 py-0.2 rounded text-[11px] uppercase">{supplyLabel}</span></p>
+            <p className="leading-tight"><span className="text-slate-700 font-bold">Supply:</span> <span className="font-black text-slate-900 bg-slate-200 border border-slate-300 px-2 py-0.2 rounded text-[12px] uppercase">{supplyLabel}</span></p>
           </div>
         </div>
       </div>
@@ -153,19 +153,19 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 2. BILL TO (CUSTOMER DETAILS) - SINGLE 1-LINE COMPACT BAR          */}
       {/* ==================================================================== */}
-      <div className="bg-slate-100 border border-slate-400 rounded-md px-3.5 py-[4.5px] mb-[8px] text-[11.5px]">
+      <div className="bg-slate-100 border border-slate-400 rounded-md px-3.5 py-[4.5px] mb-[8px] text-[12px]">
         <div className="flex justify-between items-center w-full">
           <div className="truncate pr-4 flex-1">
-            <span className="text-slate-700 font-extrabold uppercase text-[11px]">Bill To:</span>{' '}
-            <strong className="text-slate-950 font-black text-[12.5px]">{invoice.billing_name_snapshot || '—'}</strong>
+            <span className="text-slate-700 font-extrabold uppercase text-[12px]">Bill To:</span>{' '}
+            <strong className="text-slate-950 font-black text-[14px]">{invoice.billing_name_snapshot || '—'}</strong>
           </div>
-          <div className="flex gap-6 shrink-0 text-[11.5px]">
+          <div className="flex gap-6 shrink-0 text-[12px]">
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">GSTIN:</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">GSTIN:</span>{' '}
               <strong className="font-mono font-black text-slate-950 uppercase">{invoice.billing_gstin_snapshot ? invoice.billing_gstin_snapshot.toUpperCase() : '—'}</strong>
             </div>
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">Place of Supply:</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">Place of Supply:</span>{' '}
               <strong className="text-slate-950 font-bold">{customerStateName}{invoice.place_of_supply_state_code ? ` (${invoice.place_of_supply_state_code})` : ''}</strong>
             </div>
           </div>
@@ -178,7 +178,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       <div className="border-2 border-slate-600 rounded-md overflow-hidden">
         <table className="w-full text-xs border-collapse">
           <thead>
-            <tr className="bg-slate-200 border-b-2 border-slate-400 text-[11px] font-black text-slate-950 uppercase tracking-wide">
+            <tr className="bg-slate-200 border-b-2 border-slate-400 text-[12px] font-black text-slate-950 uppercase tracking-wide">
               <th className="py-1.5 px-1.5 border-r border-slate-400 text-center w-10 whitespace-nowrap">S.No</th>
               <th className="py-1.5 px-2.5 border-r border-slate-400 text-left whitespace-nowrap">Description of Goods</th>
               {showHsn && (
@@ -190,7 +190,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
               <th className="py-1.5 px-2.5 text-right w-28 whitespace-nowrap">Amount</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-300 text-[11.5px]">
+          <tbody className="divide-y divide-slate-300 text-[12px]">
             {invoice.lineItems.map((item, i) => {
               const isEven = i % 2 === 1;
               return (
@@ -242,7 +242,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
         </div>
 
         {/* Right: Invoice Summary (Expanded to col-span-7) */}
-        <div data-preview-totals className="mt-3 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[11px]">
+        <div data-preview-totals className="mt-3 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[12px]">
           <div className="flex justify-between py-[3px] px-3 border-b border-slate-300">
             <span className="text-slate-800 font-bold">Taxable Value</span>
             <span className="text-[12px] font-mono font-black text-slate-950 whitespace-nowrap pl-3">{formatPaiseAsInr(invoice.subtotal_paise)}</span>
@@ -279,8 +279,8 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
           )}
 
           <div className="flex justify-between py-[5px] px-3 bg-slate-200/80 font-black text-slate-950 border-t border-slate-400">
-            <span className="uppercase text-[11px] tracking-wide">Grand Total</span>
-            <span className="font-mono text-[13px] tracking-tight whitespace-nowrap pl-3">{formatPaiseAsInr(invoice.grand_total_paise)}</span>
+            <span className="uppercase text-[12px] tracking-wide">Grand Total</span>
+            <span className="font-mono text-[14px] tracking-tight whitespace-nowrap pl-3">{formatPaiseAsInr(invoice.grand_total_paise)}</span>
           </div>
         </div>
       </div>
@@ -289,7 +289,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 6. TERMS & CONDITIONS & SIGNATURE FOOTER                            */}
       {/* ==================================================================== */}
-      <div className="border-t-2 border-slate-300 pt-[1px] text-[11px]">
+      <div className="border-t-2 border-slate-300 pt-[1px] text-[12px]">
         {/* Row 1: Header / Title */}
         <div className="flex justify-between items-start uppercase leading-tight mb-1">
           <span className="tracking-wider">Terms &amp; Conditions:</span>
@@ -333,7 +333,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
           {showSignatory && (
             <div className="shrink-0 pl-2 flex flex-col items-center justify-end">
               <div className="border-t-2 border-dashed border-slate-700 w-36"></div>
-              <span className="mt-[1px] text-[9px] uppercase tracking-wider leading-none">
+              <span className="mt-[1px] text-[10px] uppercase tracking-wider leading-none">
                 {AUTHORISED_SIGNATORY_LABEL}
               </span>
             </div>
@@ -343,7 +343,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
 
       {hasWatermark && (
         <div className="mt-2 pt-1 border-t border-slate-200 text-center select-none print:mt-1">
-          <p className="text-[9px] font-medium text-slate-400 tracking-wider">
+          <p className="text-[10px] font-medium text-slate-400 tracking-wider">
             Generated via Invoice BizFolio (Free Tier)
           </p>
         </div>
