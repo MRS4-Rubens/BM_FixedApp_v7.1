@@ -15,10 +15,10 @@ const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
 // Name line breaks and sizes are width-based since the name-fit refinement: see tests/unit/brand-name-fit.test.ts.
 
 describe('HDR: BrandLockup', () => {
-  it('renders the logo in the standard 52px box (fit, never cropped) beside the name', () => {
+  it('contains the logo artwork inside the shared 68px square', () => {
     const html = renderToStaticMarkup(createElement(BrandLockup, { logoSrc: LOGO, name: 'ACME CO', nameClassName: 'text-black' }));
     expect(html).toContain('data-hdr="lockup"');
-    expect(html).toMatch(/data-hdr="logo"[^>]*class="[^"]*h-\[52px\][^"]*max-w-\[156px\]/);
+    expect(html).toMatch(/data-hdr="logo"[^>]*style="width:68px;height:68px"/);
     expect(html).toMatch(/<img[^>]*class="[^"]*object-contain/);
     expect(html).not.toContain('overflow-hidden');
     expect(html.indexOf('data-hdr="logo"')).toBeLessThan(html.indexOf('data-hdr="name"'));
@@ -72,7 +72,7 @@ describe('HDR: Templates 2, 3 and 4 use the shared header system', () => {
   for (const template of ['template_2', 'template_3', 'template_4']) {
     it(`${template}: header rows in order, logo inside the centred group, thin dividers, no old hacks`, () => {
       const html = render(template);
-      const order = ['data-hdr="header"', 'data-hdr="meta"', 'TAX INVOICE', 'data-hdr="lockup"', 'data-hdr="logo"', 'data-hdr="name"', 'Ph No.:'];
+      const order = ['<header data-hdr="header"', '<div data-hdr="meta"', 'TAX INVOICE', '<div data-hdr="lockup"', '<div data-hdr="logo"', '<div data-hdr="stack"', '<h1 data-hdr="name"', 'Ph No.:'];
       const positions = order.map((marker) => html.indexOf(marker));
       positions.forEach((p, i) => expect(p, order[i]).toBeGreaterThan(-1));
       expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -86,8 +86,8 @@ describe('HDR: Templates 2, 3 and 4 use the shared header system', () => {
     });
   }
 
-  it('the logo box is identical in all three templates', () => {
-    const boxes = ['template_2', 'template_3', 'template_4'].map((t) => render(t).match(/<div data-hdr="logo"[^>]*>/)?.[0]);
+  it('the logo box is identical in all four templates', () => {
+    const boxes = ['template_1', 'template_2', 'template_3', 'template_4'].map((t) => render(t).match(/<div data-hdr="logo"[^>]*>/)?.[0]);
     expect(boxes[0]).toBeDefined();
     expect(new Set(boxes).size).toBe(1);
   });
@@ -99,9 +99,10 @@ describe('HDR: Templates 2, 3 and 4 use the shared header system', () => {
     expect(html.slice(headerEnd)).toContain('14/11/2026');
   });
 
-  it('Template 1 is untouched by the shared header system', () => {
+  it('Template 1 keeps its independent heading and business information layout', () => {
     const html = render('template_1');
-    expect(html).not.toContain('data-hdr=');
+    expect(html).not.toContain('data-invoice-brand');
+    expect(html).toMatch(/rounded[^>]*>\s*TAX INVOICE\s*<\/div>/);
   });
 
   it('the header source files keep the shared parts (no per-template logo boxes)', () => {
@@ -109,6 +110,7 @@ describe('HDR: Templates 2, 3 and 4 use the shared header system', () => {
       const src = readFileSync(join(process.cwd(), 'components/app/invoices/templates', file), 'utf8');
       expect(src, file).toContain('<BrandLockup');
       expect(src, file).toContain('<ContactLine');
+      expect(src, file).toContain('<TaxInvoiceHeading');
       expect(src, file).not.toMatch(/<img/);
     }
   });

@@ -5,6 +5,7 @@ import type { InvoiceDisplayPrefs } from '@/lib/db/schema/_display_prefs';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import type { InvoiceLineItem } from './types';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
+import { InvoiceHeaderLogo } from './header-parts';
 
 export type { InvoiceLineItem } from './types';
 
@@ -107,18 +108,8 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       <div className="flex justify-between items-start border-b-2 border-slate-300 pb-[8px] mb-[8px]">
         {/* Left: Business Info & Logo */}
         <div className="flex-1 pr-4">
-          {/* Top Lockup: Logo (66px) + 3 Lines (Title + Tagline + Address) */}
-          <div className="flex items-start gap-[3px] mb-[1px]">
-            {logoSrc && (
-              <div className="w-[66px] h-[66px] shrink-0 flex items-center justify-center p-0 overflow-hidden">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={logoSrc}
-                  alt="Business Logo"
-                  className="max-h-full max-w-full object-contain"
-                />
-              </div>
-            )}
+          <div className="flex items-center gap-[3px] mb-[1px]">
+            {logoSrc && <InvoiceHeaderLogo src={logoSrc} />}
             <div className="leading-tight space-y-[2px] flex-1">
               <h1 className="text-[25px] font-black tracking-tight text-slate-950 uppercase leading-tight">
                 {invoice.business_name}
@@ -128,12 +119,14 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
                   ({invoice.nature_of_business})
                 </p>
               )}
-              <p className="text-[12px] text-slate-800 font-medium leading-tight pt-[1px]">
-                {invoice.address_line1}
-                {invoice.address_line2 ? `, ${invoice.address_line2}` : ''}
-                {invoice.city ? `, ${invoice.city.toUpperCase()}` : ''}
-                {invoice.pincode ? ` - ${invoice.pincode}` : ''}
-              </p>
+              {(invoice.address_line1 || invoice.address_line2 || invoice.city || invoice.pincode) && (
+                <p className="text-[12px] text-slate-800 font-medium leading-tight pt-[1px]">
+                  {invoice.address_line1}
+                  {invoice.address_line2 ? `, ${invoice.address_line2}` : ''}
+                  {invoice.city ? `, ${invoice.city.toUpperCase()}` : ''}
+                  {invoice.pincode ? ` - ${invoice.pincode}` : ''}
+                </p>
+              )}
             </div>
           </div>
 

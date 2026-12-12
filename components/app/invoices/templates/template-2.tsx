@@ -4,7 +4,7 @@ import { getStateAbbrByCode, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
-import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, MetaDivider } from './header-parts';
+import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, TaxInvoiceHeading, MetaDivider } from './header-parts';
 
 // ============================================================================
 // CONFIGURABLE DESIGN SYSTEM VARIABLES FOR TEMPLATE 2 (BOOK DEPOT)
@@ -113,36 +113,31 @@ export function InvoiceTemplate2({ invoice, businessStateCode, hasWatermark, dis
           <div className="justify-self-start whitespace-nowrap">
             GSTIN : <span className="font-mono font-black uppercase text-slate-950">{invoice.seller_gstin_snapshot ? invoice.seller_gstin_snapshot.toUpperCase() : '—'}</span>
           </div>
-          <h2 className="whitespace-nowrap border border-black px-3 py-[1px] text-[12px] font-black uppercase leading-tight tracking-[0.2em] text-black">
-            <span className="-mr-[0.2em]">TAX INVOICE</span>
-          </h2>
+          <TaxInvoiceHeading className="text-black" />
           <div className="justify-self-end whitespace-nowrap text-right">
             <span className="whitespace-nowrap">Invoice No : <span className="font-mono font-bold uppercase text-slate-950">{invoice.invoice_number}</span></span>
             <span className="whitespace-nowrap"><MetaDivider />Date : <span className="font-black text-slate-950">{invoice.invoice_date ? formatIstDate(invoice.invoice_date) : '—'}</span></span>
           </div>
         </div>
 
-        {/* Row 2: logo + business name, centred together */}
         <div className="mt-[8px] w-full">
-          <BrandLockup logoSrc={logoSrc} name={invoice.business_name} nameClassName="tracking-[0.08em] -mr-[0.08em] text-black" />
+          <BrandLockup
+            logoSrc={logoSrc}
+            name={invoice.business_name}
+            nameClassName="tracking-[0.08em] text-black"
+            subline={subline?.kind === 'tagline' ? (
+              <TaglinePill text={subline.text} tone="black" />
+            ) : subline ? (
+              <p className="text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-black">({subline.text})</p>
+            ) : null}
+          >
+            <ContactLine
+              className="mt-[5px] text-center text-[11px] font-semibold leading-tight text-black"
+              address={template2Address}
+              phones={template2Phones}
+            />
+          </BrandLockup>
         </div>
-
-        {/* Row 3: tagline pill, or (nature of business) */}
-        {subline?.kind === 'tagline' && (
-          <div className="mt-[5px] max-w-full">
-            <TaglinePill text={subline.text} tone="black" />
-          </div>
-        )}
-        {subline?.kind === 'nature' && (
-          <p className="mt-[4px] text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-black">({subline.text})</p>
-        )}
-
-        {/* Row 4: address | phone */}
-        <ContactLine
-          className="mt-[5px] max-w-full text-center text-[11px] font-semibold leading-tight text-black"
-          address={template2Address}
-          phones={template2Phones}
-        />
       </header>
 
       {/* Buyer Info & Address Box (Attached to Main Table) */}

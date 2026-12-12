@@ -4,7 +4,7 @@ import { getStateAbbrByCode, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
-import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup } from './header-parts';
+import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, TaxInvoiceHeading } from './header-parts';
 
 // ============================================================================
 // CONFIGURABLE DESIGN SYSTEM VARIABLES FOR TEMPLATE 3 (MANUAL PAD STYLE)
@@ -97,7 +97,6 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
   ].filter(Boolean).join(', ');
 
   const phones = [invoice.phone, invoice.alternate_phone].filter(Boolean) as string[];
-  const hasContact = Boolean(addressParts || phones.length > 0);
 
   return (
     <div className={`template-3-root border-2 ${PAD_STYLES.skeletonBorder} p-4 bg-white print:p-0 print:border-none print:shadow-none`}>
@@ -130,39 +129,30 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
           <div className="justify-self-start whitespace-nowrap">
             GSTIN : <span className={`${PAD_STYLES.dataTextColor} font-mono`}>{invoice.seller_gstin_snapshot ? invoice.seller_gstin_snapshot.toUpperCase() : '—'}</span>
           </div>
-          <h2 className="whitespace-nowrap text-[13px] font-black uppercase leading-tight tracking-[0.12em] text-[#0e3f94] underline underline-offset-[3px]">
-            <span className="-mr-[0.12em]">TAX INVOICE</span>
-          </h2>
+          <TaxInvoiceHeading className="text-[#0e3f94]" />
           <div className="justify-self-end whitespace-nowrap text-right">
             Invoice No : <span className={`${PAD_STYLES.dataTextColor} font-mono`}>{invoice.invoice_number}</span>
           </div>
         </div>
 
-        {/* Row 2: logo + business name, centred together */}
         <div className="mt-[8px] w-full">
-          <BrandLockup logoSrc={logoSrc} name={invoice.business_name} nameClassName="tracking-[0.08em] -mr-[0.08em] text-[#0e3f94]" />
-        </div>
-
-        {/* Row 3: tagline pill, or (nature of business) */}
-        {subline?.kind === 'tagline' && (
-          <div className="mt-[5px] flex max-w-full justify-center">
-            <TaglinePill text={subline.text} tone="blue" />
-          </div>
-        )}
-        {subline?.kind === 'nature' && (
-          <p className="mt-[4px] text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-[#0e3f94]">({subline.text})</p>
-        )}
-
-        {/* Row 4: address | phone, under this template's thin blue rule */}
-        {hasContact && (
-          <div className="mt-[5px] flex max-w-full justify-center">
+          <BrandLockup
+            logoSrc={logoSrc}
+            name={invoice.business_name}
+            nameClassName="tracking-[0.08em] text-[#0e3f94]"
+            subline={subline?.kind === 'tagline' ? (
+              <TaglinePill text={subline.text} tone="blue" />
+            ) : subline ? (
+              <p className="text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-[#0e3f94]">({subline.text})</p>
+            ) : null}
+          >
             <ContactLine
-              className="border-t border-[#0e3f94] pt-[4px] text-center text-[11px] font-semibold leading-tight text-gray-700"
+              className="mt-[5px] text-center text-[11px] font-semibold leading-tight text-gray-700 w-full border-t border-[#0e3f94] pt-[4px]"
               address={addressParts}
               phones={phones}
             />
-          </div>
-        )}
+          </BrandLockup>
+        </div>
       </header>
 
       {/* Dotted Delineation Fields (Buyer details in a Single Row) */}

@@ -1,6 +1,7 @@
 import { PRINT_STYLESHEET } from '@/lib/pdf/print-stylesheet.generated';
 import { getPdfFontFaceCss } from '@/lib/pdf/pdf-fonts';
 import { purgeCssForHtml } from '@/lib/pdf/purge-css';
+import { INVOICE_BRAND_SCRIPT } from '@/lib/pdf/invoice-brand-script.generated';
 
 export function escapeHtml(value: string): string {
   return value
@@ -31,6 +32,9 @@ export function buildArchivalHtmlDocument(parts: ArchivalHtmlParts): string {
   const bodyAttr = parts.bodyClass ? ` class="${escapeHtml(parts.bodyClass)}"` : '';
   // B9a: send the renderer only the style rules this document can use (was the whole app stylesheet, ~255 KB).
   const printCss = purgeCssForHtml(PRINT_STYLESHEET, `<body${bodyAttr}>${bodyHtml}`);
+  const brandLayout = bodyHtml.includes('data-invoice-brand=""')
+    ? `<script>${INVOICE_BRAND_SCRIPT}</script>`
+    : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -41,7 +45,7 @@ export function buildArchivalHtmlDocument(parts: ArchivalHtmlParts): string {
   <style>${printCss}</style>
   <style>${parts.extraCss ?? ''}</style>
 </head>
-<body${bodyAttr}>${bodyHtml}</body>
+<body${bodyAttr}>${bodyHtml}${brandLayout}</body>
 </html>`;
 }
 

@@ -4,7 +4,7 @@ import { INDIAN_GST_STATES, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
-import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, MetaDivider } from './header-parts';
+import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, TaxInvoiceHeading, MetaDivider } from './header-parts';
 
 // ============================================================================
 // CONFIGURABLE DESIGN SYSTEM VARIABLES FOR TEMPLATE 4 (EXECUTIVE PREMIUM)
@@ -106,15 +106,13 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
       {/* Shared rules live in ./header-parts (BrandLockup, MetaDivider).     */}
       {/* ==================================================================== */}
       <header data-hdr="header" className="flex w-full flex-col items-center mb-[8px]">
-        {/* Row 1: GSTIN card (left) | TAX INVOICE pill (page centre) | Invoice No & Date card (right) */}
+        {/* Row 1: GSTIN card (left) | TAX INVOICE (centre) | Invoice No & Date card (right) */}
         <div data-hdr="meta" className="grid w-full grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-3 text-[11px] leading-tight">
           <div className={`justify-self-start ${META_CARD}`}>
             <span className={META_LABEL}>GSTIN</span>
             <span className="ml-2 font-mono font-bold uppercase text-slate-900">{invoice.seller_gstin_snapshot ? invoice.seller_gstin_snapshot.toUpperCase() : '—'}</span>
           </div>
-          <h2 className="whitespace-nowrap rounded-full border border-slate-900 bg-white px-3 py-[1px] text-[11px] font-black uppercase leading-tight tracking-[0.2em] text-slate-950">
-            <span className="-mr-[0.2em]">TAX INVOICE</span>
-          </h2>
+          <TaxInvoiceHeading className="text-slate-950" />
           <div className={`justify-self-end ${META_CARD}`}>
             <span className="whitespace-nowrap">
               <span className={META_LABEL}>Invoice No</span>
@@ -128,28 +126,24 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
           </div>
         </div>
 
-        {/* Row 2: logo + business name, centred together */}
-        {/* 6px (not 8px): the cards above carry their own padding, so the gap from their text to the logo matches the other templates. */}
         <div className="mt-[6px] w-full">
-          <BrandLockup logoSrc={logoSrc} name={invoice.business_name} nameClassName="tracking-[0.08em] -mr-[0.08em] text-slate-900" />
+          <BrandLockup
+            logoSrc={logoSrc}
+            name={invoice.business_name}
+            nameClassName="tracking-[0.08em] text-slate-900"
+            subline={subline?.kind === 'tagline' ? (
+              <TaglinePill text={subline.text} tone="slate" />
+            ) : subline ? (
+              <p className="text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-slate-700">({subline.text})</p>
+            ) : null}
+          >
+            <ContactLine
+              className="mt-[5px] text-center text-[11px] font-semibold leading-tight text-slate-700"
+              address={template4Address}
+              phones={template4Phones}
+            />
+          </BrandLockup>
         </div>
-
-        {/* Row 3: tagline pill, or (nature of business) */}
-        {subline?.kind === 'tagline' && (
-          <div className="mt-[5px] max-w-full">
-            <TaglinePill text={subline.text} tone="slate" />
-          </div>
-        )}
-        {subline?.kind === 'nature' && (
-          <p className="mt-[4px] text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-slate-700">({subline.text})</p>
-        )}
-
-        {/* Row 4: address | phone */}
-        <ContactLine
-          className="mt-[5px] max-w-full text-center text-[11px] font-semibold leading-tight text-slate-700"
-          address={template4Address}
-          phones={template4Phones}
-        />
       </header>
 
       {/* ==================================================================== */}

@@ -4,13 +4,18 @@ import { useEffect, type ComponentType } from 'react';
 import dynamic from 'next/dynamic';
 import type { InvoiceTemplateProps } from './templates/template-1';
 import { buildInvoiceTemplateProps, type InvoicePrintViewProps } from './invoice-print-props';
+import { InvoiceBrandLayout } from './templates/brand-layout';
 
 type PrintReadyProps = { onReady?: () => void };
 
 function withPrintReadiness(Template: ComponentType<InvoiceTemplateProps>) {
   return function ReadyTemplate({ onReady, ...props }: InvoiceTemplateProps & PrintReadyProps) {
     useEffect(() => { onReady?.(); }, [onReady]);
-    return <Template {...props} />;
+    return (
+      <InvoiceBrandLayout>
+        <Template {...props} />
+      </InvoiceBrandLayout>
+    );
   };
 }
 

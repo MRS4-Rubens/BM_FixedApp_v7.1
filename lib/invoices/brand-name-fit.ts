@@ -1,7 +1,7 @@
 // Business-name fitting for the Pro invoice headers (Templates 2, 3, 4).
 //
 // Decides line breaks and font size from the space ACTUALLY available, instead of counting characters:
-//   available = header width - 1cm on each side - the logo's real width - the 12px logo gap.
+//   available = header width - 1cm on each side - the logo box width - the 12px logo gap.
 // The name keeps one line at the largest size that fits; only when it cannot fit does it split into lines of
 // balanced length (never a lone last word when a better split exists).
 //
@@ -32,8 +32,7 @@ const SAFETY = 1.02;
 
 /** Header geometry, in CSS px (96 per inch). */
 export const ONE_CM_PX = 96 / 2.54; // 37.8
-const LOGO_HEIGHT_PX = 52;
-export const LOGO_MAX_WIDTH_PX = 156;
+export const INVOICE_LOGO_BOX_PX = 68;
 const LOGO_GAP_PX = 12;
 /** Header content width on A4 (210mm minus the templates' 0.6cm print margins); also the in-app A4 paper. */
 export const A4_HEADER_WIDTH_PX = 748;
@@ -88,8 +87,7 @@ function balanceWords(words: readonly string[], count: number, fontPx: number): 
  * wrapping uses balanced lines; smaller sizes only for very long names. Two 24px lines are about the logo's height.
  */
 const LADDER: ReadonlyArray<{ lines: number; px: number }> = [
-  // One-line names may be larger: beside the 52px logo a one-line name up to ~46px adds no height, so these only
-  // fill the empty space above and below the name. 26/24 stay below, so no name wraps because of these steps.
+  // Try larger single-line sizes first, then the existing balanced wraps.
   { lines: 1, px: 32 },
   { lines: 1, px: 30 },
   { lines: 1, px: 28 },
@@ -147,73 +145,4 @@ export function fitBrandName(
   const last = LADDER[LADDER.length - 1]!;
   const lines = balanceWords(words, Math.min(last.lines, words.length), last.px);
   return { lines, fontPx: last.px, sizeClass: SIZE_CLASS[last.px]! };
-}
-
-/**
- * Rendered width of the logo box: 52px tall, at most 156px wide, aspect from the image file itself.
- * Reads the pixel size from the image header of a base64 data URI (PNG, JPEG, WebP, GIF).
- * Unknown/unreadable => the widest allowed logo (safe: never under-estimates the logo).
- */
-export function logoRenderWidthPx(logoSrc: string | null | undefined): number | null {
-  if (!logoSrc) return null;
-  const size = imageSizeFromDataUri(logoSrc);
-  if (!size || size.width <= 0 || size.height <= 0) return LOGO_MAX_WIDTH_PX;
-  return Math.min(LOGO_MAX_WIDTH_PX, (LOGO_HEIGHT_PX * size.width) / size.height);
-}
-
-function decodeHead(dataUri: string, bytes: number): Uint8Array | null {
-  const comma = dataUri.indexOf(',');
-  if (!dataUri.startsWith('data:') || comma === -1 || !dataUri.slice(0, comma).includes(';base64')) return null;
-  // Enough base64 for the first `bytes` bytes (JPEG headers can be further in, so callers ask for a generous slice).
-  const b64 = dataUri.slice(comma + 1, comma + 1 + Math.ceil(bytes / 3) * 4).replace(/[^A-Za-z0-9+/]/g, '');
-  try {
-    const bin = atob(b64.slice(0, b64.length - (b64.length % 4)));
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  } catch {
-    return null;
-  }
-}
-
-export function imageSizeFromDataUri(dataUri: string): { width: number; height: number } | null {
-  const b = decodeHead(dataUri, 65536);
-  if (!b || b.length < 30) return null;
-  const u16be = (o: number) => (b[o]! << 8) | b[o + 1]!;
-  const u16le = (o: number) => b[o]! | (b[o + 1]! << 8);
-  const u24le = (o: number) => b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16);
-  const u32be = (o: number) => ((b[o]! << 24) >>> 0) + (b[o + 1]! << 16) + (b[o + 2]! << 8) + b[o + 3]!;
-  // PNG: signature + IHDR width/height (big-endian) at bytes 16..23
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
-    return { width: u32be(16), height: u32be(20) };
-  }
-  // GIF: logical screen size (little-endian) at bytes 6..9
-  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) {
-    return { width: u16le(6), height: u16le(8) };
-  }
-  // WebP: RIFF....WEBP + VP8 / VP8L / VP8X chunk
-  if (b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) {
-    const chunk = String.fromCharCode(b[12]!, b[13]!, b[14]!, b[15]!);
-    if (chunk === 'VP8X') return { width: u24le(24) + 1, height: u24le(27) + 1 };
-    if (chunk === 'VP8L') {
-      const bits = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! << 24);
-      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
-    }
-    if (chunk === 'VP8 ') return { width: u16le(26) & 0x3fff, height: u16le(28) & 0x3fff };
-    return null;
-  }
-  // JPEG: walk segments to the first SOFn marker
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    let o = 2;
-    while (o + 9 < b.length) {
-      if (b[o] !== 0xff) return null;
-      const marker = b[o + 1]!;
-      const len = u16be(o + 2);
-      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
-        return { width: u16be(o + 7), height: u16be(o + 5) };
-      }
-      o += 2 + len;
-    }
-  }
-  return null;
 }
