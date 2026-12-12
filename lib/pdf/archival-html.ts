@@ -32,7 +32,7 @@ export function buildArchivalHtmlDocument(parts: ArchivalHtmlParts): string {
   const bodyAttr = parts.bodyClass ? ` class="${escapeHtml(parts.bodyClass)}"` : '';
   // B9a: send the renderer only the style rules this document can use (was the whole app stylesheet, ~255 KB).
   const printCss = purgeCssForHtml(PRINT_STYLESHEET, `<body${bodyAttr}>${bodyHtml}`);
-  const brandLayout = bodyHtml.includes('data-invoice-brand=""')
+  const brandLayout = /data-invoice-(?:brand|footer)=""/.test(bodyHtml)
     ? `<script>${INVOICE_BRAND_SCRIPT}</script>`
     : '';
   return `<!DOCTYPE html>

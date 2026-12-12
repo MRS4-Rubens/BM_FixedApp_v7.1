@@ -1,4 +1,4 @@
-import { amountInWordsFromPaise } from '@/lib/pdf/number-to-words';
+import { BankFooter } from './bank-footer';
 import { formatPaiseAsInr } from '@/lib/money';
 import { INDIAN_GST_STATES, stateTaxLabel } from '@/lib/gst/indian-states';
 import type { InvoiceDisplayPrefs } from '@/lib/db/schema/_display_prefs';
@@ -83,7 +83,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
   const logoSrc = invoice.logo_base64 || invoice.logo_url || null;
 
   return (
-    <div className="template-1-root bg-white border-2 border-slate-700 rounded-lg p-5 text-slate-900 shadow-xs print:p-0 print:border-none print:shadow-none">
+    <div data-invoice-footer="" className="template-1-root bg-white border-2 border-slate-700 rounded-lg p-5 text-slate-900 shadow-xs print:p-0 print:border-none print:shadow-none">
       <style>{`
         .template-1-root {
           font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
@@ -91,7 +91,6 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
 
         @media screen {
           .template-1-root { padding: 12px; }
-          .template-1-root [data-preview-bank] { margin-inline-start: 2px; }
           .template-1-root [data-preview-totals] { margin-inline-end: 1px; }
         }
 
@@ -176,7 +175,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 3. LINE ITEMS TABLE (HIGH-CONTRAST HEADER & CRISP BORDERS)          */}
       {/* ==================================================================== */}
-      <div className="border-2 border-slate-600 rounded-md overflow-hidden mb-3">
+      <div className="border-2 border-slate-600 rounded-md overflow-hidden">
         <table className="w-full text-xs border-collapse">
           <thead>
             <tr className="bg-slate-200 border-b-2 border-slate-400 text-[11px] font-black text-slate-950 uppercase tracking-wide">
@@ -186,7 +185,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
                 <th className="py-1.5 px-1.5 border-r border-slate-400 text-center w-20 whitespace-nowrap">HSN/SAC</th>
               )}
               <th className="py-1.5 px-1.5 border-r border-slate-400 text-center w-14 whitespace-nowrap">Qty</th>
-              <th className="py-1.5 px-2 border-r border-slate-400 text-right w-24 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
+              <th data-invoice-rate className="py-1.5 px-2 border-r border-slate-400 text-right w-24 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
               <th className="py-1.5 px-2 border-r border-slate-400 text-right w-28 whitespace-nowrap">Taxable Value</th>
               <th className="py-1.5 px-2.5 text-right w-28 whitespace-nowrap">Amount</th>
             </tr>
@@ -236,38 +235,14 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 4. BANK DETAILS & SUMMARY ROW                                        */}
       {/* ==================================================================== */}
-      <div className="grid grid-cols-12 gap-3 mb-3 items-start">
+      <div data-invoice-summary className="grid gap-3 mb-3 items-start grid-cols-[var(--invoice-bank-width,5fr)_minmax(0,7fr)]">
         {/* Left: Bank Details */}
-        <div data-preview-bank className="col-span-5 border border-slate-400 rounded-md py-[3px] px-1 bg-slate-100/70 text-[12px] space-y-[1px]">
-          <p className="font-black text-slate-950 uppercase text-[13px] border-b border-slate-300 pb-[1px] mb-[3px]">Bank Details</p>
-          {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
-            <>
-              {invoice.bank_name && (
-                <p>
-                  <span className="text-slate-700 font-bold">Bank Name:</span>{' '}
-                  <strong className="text-slate-950 font-black truncate">{invoice.bank_name}</strong>
-                </p>
-              )}
-              {invoice.bank_account_number && (
-                <p>
-                  <span className="text-slate-700 font-bold">A/c No:</span>{' '}
-                  <strong className="font-mono font-black text-slate-950">{invoice.bank_account_number}</strong>
-                </p>
-              )}
-              {invoice.bank_ifsc && (
-                <p>
-                  <span className="text-slate-700 font-bold">IFSC Code:</span>{' '}
-                  <strong className="font-mono font-black text-slate-950 uppercase">{invoice.bank_ifsc.toUpperCase()}</strong>
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-slate-600 italic py-1">Bank details not configured</p>
-          )}
+        <div data-preview-bank className="min-w-0 pt-[2px] ps-[6px] print:ps-5">
+          <BankFooter invoice={invoice} />
         </div>
 
         {/* Right: Invoice Summary (Expanded to col-span-7) */}
-        <div data-preview-totals className="col-span-7 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[11px]">
+        <div data-preview-totals className="mt-3 border-2 border-slate-600 rounded-md overflow-hidden bg-white text-[11px]">
           <div className="flex justify-between py-[3px] px-3 border-b border-slate-300">
             <span className="text-slate-800 font-bold">Taxable Value</span>
             <span className="text-[12px] font-mono font-black text-slate-950 whitespace-nowrap pl-3">{formatPaiseAsInr(invoice.subtotal_paise)}</span>
@@ -310,15 +285,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
         </div>
       </div>
 
-      {/* ==================================================================== */}
-      {/* 5. AMOUNT IN WORDS                                                  */}
-      {/* ==================================================================== */}
-      <div className="bg-slate-100 border border-slate-400 rounded px-3 py-0.5 mb-[5px] text-[13px] text-slate-900 leading-tight">
-        <span className="font-black text-slate-955">Amount in Words: </span>
-        <span className="italic font-bold text-slate-900">
-          {amountInWordsFromPaise(invoice.grand_total_paise)}.
-        </span>
-      </div>
+
       {/* ==================================================================== */}
       {/* 6. TERMS & CONDITIONS & SIGNATURE FOOTER                            */}
       {/* ==================================================================== */}

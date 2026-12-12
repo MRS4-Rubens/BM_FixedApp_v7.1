@@ -1,4 +1,4 @@
-import { amountInWordsFromPaise } from '@/lib/pdf/number-to-words';
+import { BankFooter } from './bank-footer';
 import { paiseToRupees, formatPaiseAsInr } from '@/lib/money';
 import { getStateAbbrByCode, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
@@ -92,7 +92,6 @@ export function InvoiceTemplate2({ invoice, businessStateCode, hasWatermark, dis
 
         @media screen {
           .template-2-root { padding: 13px; }
-          .template-2-root [data-preview-bank] { padding-inline-start: 5px; }
           .template-2-root [data-hdr="meta"] > :last-child { align-self: start; }
         }
 
@@ -237,42 +236,15 @@ export function InvoiceTemplate2({ invoice, businessStateCode, hasWatermark, dis
             });
           })()}
         </tbody>
-        <tfoot>
+        <tfoot className="print:table-row-group print:break-inside-avoid">
           <tr className="border-t-2 border-b-2 border-black">
             {/* Left: Bank Details (Spanning from S.No to Qty with ZERO left border) */}
             <td
               colSpan={(showHsn ? 1 : 0) + 3}
               data-preview-bank
-              className="py-[3px] px-1 text-[12px] font-bold text-black align-bottom border-r-2 border-slate-500 border-l-0"
+              className="pb-[3px] pt-[3px] ps-[5px] pe-1 print:ps-[19px] text-black align-top border-r-2 border-slate-500 border-l-0"
             >
-              <div className="space-y-[1px]">
-                <span className="text-[13px] font-black border-b border-black pb-[1px] mb-[3px] inline-block uppercase whitespace-nowrap">
-                  BANK DETAILS:
-                </span>
-                {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
-                  <>
-                    {invoice.bank_name && (
-                      <div className="whitespace-nowrap">
-                        Bank Name : <span className="font-semibold truncate">{invoice.bank_name}</span>
-                      </div>
-                    )}
-                    {invoice.bank_account_number && (
-                      <div className="whitespace-nowrap">
-                        Account No. : <span className="font-semibold font-mono">{invoice.bank_account_number}</span>
-                      </div>
-                    )}
-                    {invoice.bank_ifsc && (
-                      <div className="whitespace-nowrap">
-                        IFSC Code : <span className="font-mono font-bold uppercase">{invoice.bank_ifsc.toUpperCase()}</span>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="text-slate-600 italic font-normal py-0.5">
-                    Bank details not configured
-                  </div>
-                )}
-              </div>
+              <BankFooter invoice={invoice} />
             </td>
 
             {/* Right: Invoice Summary Box (Spanning precisely from RATE to NET AMOUNT) */}
@@ -400,10 +372,7 @@ export function InvoiceTemplate2({ invoice, businessStateCode, hasWatermark, dis
         </tfoot>
       </table>
 
-      {/* Full-width Attached Amount in Words Row */}
-      <div className="py-0.5 text-[13px] font-bold text-black leading-tight border-b-2 border-black mb-[3px]">
-        Amount in Words : <span className="italic font-bold">{amountInWordsFromPaise(invoice.grand_total_paise)}.</span>
-      </div>
+
 
       {/* Footer Info & Signatures */}
       <div className="text-[11px] font-bold text-black pt-[1px]">

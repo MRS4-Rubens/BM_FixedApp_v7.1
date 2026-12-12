@@ -1,4 +1,4 @@
-import { amountInWordsFromPaise } from '@/lib/pdf/number-to-words';
+import { BankFooter } from './bank-footer';
 import { paiseToRupees, formatPaiseAsInr } from '@/lib/money';
 import { INDIAN_GST_STATES, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
@@ -91,7 +91,6 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
 
         @media screen {
           .template-4-root { padding: 12px; }
-          .template-4-root [data-preview-bank] { padding-inline-start: 5px; }
         }
 
         @media print {
@@ -345,90 +344,16 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
               });
             })()}
 
-            {/* Total Row */}
-            <tr className="border-b-2 border-slate-800 bg-slate-100 font-extrabold text-[11px] text-slate-900">
-              <td colSpan={2} className="border-r border-slate-300 py-0.5 px-2 text-left uppercase">Total</td>
-              {showHsn && <td className="border-r border-slate-300 py-0.5 px-1"></td>}
-              <td className="border-r border-slate-300 py-0.5 px-1 text-center font-mono font-bold">
-                {invoice.lineItems.reduce((acc, i) => acc + Number(i.quantity), 0)}
-              </td>
-              <td className="border-r border-slate-300 py-0.5 px-1"></td>
-              {discEnabled && (
-                <td className="border-r border-slate-300 py-0.5 px-1"></td>
-              )}
-              <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                {formatPaiseAsInr(invoice.subtotal_paise)}
-              </td>
-              {isIntra ? (
-                <>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_cgst_paise)}
-                  </td>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_sgst_paise)}
-                  </td>
-                </>
-              ) : (
-                <>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_igst_paise)}
-                  </td>
-                </>
-              )}
-              <td className="py-0.5 px-2 text-right font-mono font-black text-slate-950">
-                {formatPaiseAsInr(invoice.grand_total_paise)}
-              </td>
-            </tr>
           </tbody>
-          <tfoot>
+          <tfoot className="print:table-row-group print:break-inside-avoid">
             <tr className="border-t-2 border-b-2 border-slate-800 bg-white">
-              {/* Left: Bank Details Card (Spanning precisely from # to Rate/Discount with ZERO left border) */}
+              {/* Left: Bank Details and amount in words */}
               <td
                 colSpan={(showHsn ? 1 : 0) + (discEnabled ? 1 : 0) + 4}
                 data-preview-bank
-                className="py-[3px] px-1 text-[12px] font-bold text-slate-800 align-bottom border-r-2 border-slate-500 border-l-0"
+                className="pb-[3px] pt-[3px] ps-[5px] pe-1 print:ps-[19px] text-slate-800 align-top border-r-2 border-slate-500 border-l-0"
               >
-                <div className="space-y-[1px] text-[12px] text-slate-800">
-                  <div className="flex justify-between items-center border-b border-slate-200 pb-[1px] mb-[3px]">
-                    <span className="text-[13px] font-black text-slate-700 uppercase tracking-wider whitespace-nowrap">BANK &amp; PAYMENT DETAILS</span>
-                    {(invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc) && (
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 whitespace-nowrap">VERIFIED</span>
-                    )}
-                  </div>
-                  {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
-                    <>
-                      {invoice.bank_name && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">Bank Name:</span>
-                          <span className="font-bold text-slate-900 truncate">{invoice.bank_name}</span>
-                        </div>
-                      )}
-                      {invoice.bank_account_number && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">Account No.:</span>
-                          <span className="font-mono font-black text-slate-900 tracking-wider whitespace-nowrap">{invoice.bank_account_number}</span>
-                        </div>
-                      )}
-                      {invoice.bank_ifsc && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">IFSC Code:</span>
-                          <span className="font-mono font-black text-slate-900 uppercase whitespace-nowrap">{invoice.bank_ifsc.toUpperCase()}</span>
-                        </div>
-                      )}
-                      <div className="text-[10px] text-slate-700 font-semibold pt-[3px] border-t border-slate-200 flex justify-between items-center whitespace-nowrap">
-                        <span>Mode: <strong>NEFT / RTGS / UPI</strong></span>
-                        <span>Scan &amp; Pay</span>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-slate-600 italic font-normal py-1">
-                      Bank details not configured
-                    </div>
-                  )}
-                </div>
+                <BankFooter invoice={invoice} />
               </td>
 
               {/* Right: Invoice Summary Box (Spanning precisely from TAXABLE VALUE to NET AMOUNT) */}
@@ -553,12 +478,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
         </table>
       </div>
 
-      {/* ==================================================================== */}
-      {/* 5. AMOUNT IN WORDS RIBBON                                           */}
-      {/* ==================================================================== */}
-      <div className="bg-slate-100/90 border border-slate-300 rounded-md py-0.5 px-3 mb-[3px] text-[13px] font-bold text-slate-800 leading-tight">
-        Amount in Words : <span className="italic font-extrabold text-slate-955">{amountInWordsFromPaise(invoice.grand_total_paise)}.</span>
-      </div>
+
 
       {/* ==================================================================== */}
       {/* 6. TERMS & CONDITIONS & SIGNATURE FOOTER                            */}

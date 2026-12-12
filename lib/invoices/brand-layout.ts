@@ -135,3 +135,43 @@ export function observeInvoiceBrand(root: HTMLElement): () => void {
     document.fonts.removeEventListener('loadingdone', layout);
   };
 }
+
+export function observeInvoiceTotals(root: HTMLElement): () => void {
+  const rate = root.querySelector<HTMLElement>('[data-invoice-rate]');
+  const summary = root.querySelector<HTMLElement>('[data-invoice-summary]');
+  if (!rate || !summary) return () => {};
+
+  const print = matchMedia('print');
+  let disposed = false;
+  function align() {
+    const bounds = summary!.getBoundingClientRect();
+    if (disposed || bounds.width <= 0) return;
+    const css = getComputedStyle(summary!);
+    const scale = bounds.width / parseFloat(css.width);
+    const left = (rate!.getBoundingClientRect().left - bounds.left) / scale;
+    const width = Math.max(0, left - parseFloat(css.columnGap));
+    const next = width + 'px';
+    if (summary!.style.getPropertyValue('--invoice-bank-width') !== next) {
+      summary!.style.setProperty('--invoice-bank-width', next);
+    }
+  }
+
+  const resize = new ResizeObserver(align);
+  resize.observe(summary);
+  resize.observe(rate);
+  print.addEventListener('change', align);
+  window.addEventListener('beforeprint', align);
+  window.addEventListener('afterprint', align);
+  document.fonts.addEventListener('loadingdone', align);
+  void document.fonts.ready.then(align);
+  align();
+
+  return () => {
+    disposed = true;
+    resize.disconnect();
+    print.removeEventListener('change', align);
+    window.removeEventListener('beforeprint', align);
+    window.removeEventListener('afterprint', align);
+    document.fonts.removeEventListener('loadingdone', align);
+  };
+}
