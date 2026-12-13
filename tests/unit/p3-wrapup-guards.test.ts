@@ -145,18 +145,24 @@ describe('P3-WRAPUP Guard Tests', () => {
     expect(totalUsages).toBe(3);
   });
 
-  it('5. Templates 1-4 and credit-note-print-view use amountInWordsFromPaise and contain no grand_total_paise % 100', () => {
+  it('5. Invoice templates use the shared footer and both document types spell totals from paise', () => {
     const templatePaths = [
       'components/app/invoices/templates/template-1.tsx',
       'components/app/invoices/templates/template-2.tsx',
       'components/app/invoices/templates/template-3.tsx',
       'components/app/invoices/templates/template-4.tsx',
-      'components/app/credit-notes/credit-note-print-view.tsx',
     ];
 
     for (const rel of templatePaths) {
       const src = fs.readFileSync(path.resolve(ROOT_DIR, rel), 'utf-8');
-      expect(src, `${rel} must import amountInWordsFromPaise`).toContain('amountInWordsFromPaise');
+      expect(src, `${rel} must render the common footer`).toMatch(/<BankFooter invoice=\{invoice\}/);
+      expect(src, `${rel} must not contain grand_total_paise % 100`).not.toContain('grand_total_paise % 100');
+    }
+    for (const rel of [
+      'components/app/invoices/templates/bank-footer.tsx',
+      'components/app/credit-notes/credit-note-print-view.tsx',
+    ]) {
+      const src = fs.readFileSync(path.resolve(ROOT_DIR, rel), 'utf-8');
       expect(src, `${rel} must call amountInWordsFromPaise`).toMatch(/amountInWordsFromPaise\([^)]*grand_total_paise/);
       expect(src, `${rel} must not contain grand_total_paise % 100`).not.toContain('grand_total_paise % 100');
     }

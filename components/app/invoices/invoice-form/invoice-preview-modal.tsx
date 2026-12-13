@@ -7,6 +7,7 @@ import { useModalFocus } from '@/lib/hooks/use-modal-focus';
 import { Eye, Printer } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { InvoicePrintView, type InvoicePrintViewProps } from '../invoice-print-view';
+import { InvoiceBrandLayout } from '../templates/brand-layout';
 import { TemplateSelector } from '../template-selector';
 import { UpgradePromptModal } from '@/components/app/subscription/upgrade-prompt-modal';
 import { isInvoiceTemplateId } from '@/lib/invoices/template-ids';
@@ -167,12 +168,14 @@ export function InvoicePreviewModal({
                 }}
               >
                 {previewInvoiceData && (
-                  <InvoicePrintView
-                    invoice={previewInvoiceData}
-                    businessStateCode={business.state_code}
-                    printSize={previewPrintSize}
-                    displayPrefs={displayPrefs}
-                  />
+                  <InvoiceBrandLayout>
+                    <InvoicePrintView
+                      invoice={previewInvoiceData}
+                      businessStateCode={business.state_code}
+                      printSize={previewPrintSize}
+                      displayPrefs={displayPrefs}
+                    />
+                  </InvoiceBrandLayout>
                 )}
               </div>
             </div>
@@ -184,12 +187,14 @@ export function InvoicePreviewModal({
       {/* Hidden print container for preview rendering in draft mode */}
       {isPreviewOpen && previewInvoiceData && (
         <div className="hidden print:block bg-white text-slate-900">
-          <InvoicePrintView
-            invoice={previewInvoiceData}
-            businessStateCode={business.state_code}
-            printSize={previewPrintSize}
-            displayPrefs={displayPrefs}
-          />
+          <InvoiceBrandLayout>
+            <InvoicePrintView
+              invoice={previewInvoiceData}
+              businessStateCode={business.state_code}
+              printSize={previewPrintSize}
+              displayPrefs={displayPrefs}
+            />
+          </InvoiceBrandLayout>
         </div>
       )}
 

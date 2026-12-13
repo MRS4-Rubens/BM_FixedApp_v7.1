@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import {
   compilePrintStylesheet,
   renderGeneratedModule,
   readCommitted,
+  BRAND_SCRIPT_RELATIVE_PATH,
+  renderBrandScriptModule,
 } from '@/scripts/print-css/compile';
 import { PRINT_STYLESHEET } from '@/lib/pdf/print-stylesheet.generated';
 
@@ -36,6 +39,12 @@ function describeStylesheetDrift(committed: string, fresh: string): string {
 }
 
 describe('print-stylesheet.generated.ts freshness and content guards', () => {
+  it('ships the same invoice brand layout in standalone PDFs and the app', async () => {
+    const expected = await renderBrandScriptModule(process.cwd());
+    const generated = await readFile(BRAND_SCRIPT_RELATIVE_PATH, 'utf8');
+    expect(generated, 'Run pnpm print-css:build after changing the shared header layout').toBe(expected);
+  });
+
   it(
     'is up to date with app/globals.css and tailwind config (stale: run pnpm print-css:build)',
     async () => {

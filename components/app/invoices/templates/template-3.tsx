@@ -1,10 +1,10 @@
-import { amountInWordsFromPaise } from '@/lib/pdf/number-to-words';
+import { BankFooter } from './bank-footer';
 import { paiseToRupees, formatPaiseAsInr } from '@/lib/money';
 import { getStateAbbrByCode, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
-import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup } from './header-parts';
+import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, TaxInvoiceHeading } from './header-parts';
 
 // ============================================================================
 // CONFIGURABLE DESIGN SYSTEM VARIABLES FOR TEMPLATE 3 (MANUAL PAD STYLE)
@@ -21,10 +21,10 @@ const PAD_STYLES = {
   dataFont: 'font-mono font-bold tracking-wide text-xs uppercase',
 
   // Typography for pre-printed components
-  fontHeaderLabels: 'text-[11px] font-black uppercase text-[#0e3f94]',
-  fontPreprinted: 'text-[11px] font-bold text-[#0e3f94]',
-  fontTableHead: 'text-[11px] font-black text-[#0e3f94] text-center uppercase p-1.5',
-  fontTableBody: 'text-[11px] text-center font-bold p-1.5',
+  fontHeaderLabels: 'text-[12px] font-black uppercase text-[#0e3f94]',
+  fontPreprinted: 'text-[12px] font-bold text-[#0e3f94]',
+  fontTableHead: 'text-[12px] font-black text-[#0e3f94] text-center uppercase p-1.5',
+  fontTableBody: 'text-[12px] text-center font-bold p-1.5',
 
   // Layout spacing
   spacingSection: 'mb-4',
@@ -97,13 +97,17 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
   ].filter(Boolean).join(', ');
 
   const phones = [invoice.phone, invoice.alternate_phone].filter(Boolean) as string[];
-  const hasContact = Boolean(addressParts || phones.length > 0);
 
   return (
     <div className={`template-3-root border-2 ${PAD_STYLES.skeletonBorder} p-4 bg-white print:p-0 print:border-none print:shadow-none`}>
       <style>{`
         .template-3-root {
           font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
+        }
+
+        @media screen {
+          .template-3-root { padding: 12px; }
+          .template-3-root [data-hdr="meta"] > :last-child { align-self: start; }
         }
 
         @media print {
@@ -120,53 +124,44 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       <header data-hdr="header" className="flex w-full flex-col items-center mb-[1px]">
         {/* Row 1: GSTIN (left) | TAX INVOICE (page centre) | Invoice No (right) */}
-        <div data-hdr="meta" className="grid w-full grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-3 text-[11.5px] font-black uppercase leading-tight text-[#0e3f94]">
+        <div data-hdr="meta" className="grid w-full grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-3 text-[12px] font-black uppercase leading-tight text-[#0e3f94]">
           <div className="justify-self-start whitespace-nowrap">
             GSTIN : <span className={`${PAD_STYLES.dataTextColor} font-mono`}>{invoice.seller_gstin_snapshot ? invoice.seller_gstin_snapshot.toUpperCase() : '—'}</span>
           </div>
-          <h2 className="whitespace-nowrap text-[13px] font-black uppercase leading-tight tracking-[0.12em] text-[#0e3f94] underline underline-offset-[3px]">
-            <span className="-mr-[0.12em]">TAX INVOICE</span>
-          </h2>
+          <TaxInvoiceHeading className="text-[#0e3f94]" />
           <div className="justify-self-end whitespace-nowrap text-right">
             Invoice No : <span className={`${PAD_STYLES.dataTextColor} font-mono`}>{invoice.invoice_number}</span>
           </div>
         </div>
 
-        {/* Row 2: logo + business name, centred together */}
         <div className="mt-[8px] w-full">
-          <BrandLockup logoSrc={logoSrc} name={invoice.business_name} nameClassName="tracking-[0.08em] -mr-[0.08em] text-[#0e3f94]" />
-        </div>
-
-        {/* Row 3: tagline pill, or (nature of business) */}
-        {subline?.kind === 'tagline' && (
-          <div className="mt-[5px] flex max-w-full justify-center">
-            <TaglinePill text={subline.text} tone="blue" />
-          </div>
-        )}
-        {subline?.kind === 'nature' && (
-          <p className="mt-[4px] text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-[#0e3f94]">({subline.text})</p>
-        )}
-
-        {/* Row 4: address | phone, under this template's thin blue rule */}
-        {hasContact && (
-          <div className="mt-[5px] flex max-w-full justify-center">
+          <BrandLockup
+            logoSrc={logoSrc}
+            name={invoice.business_name}
+            nameClassName="tracking-[0.08em] text-[#0e3f94]"
+            subline={subline?.kind === 'tagline' ? (
+              <TaglinePill text={subline.text} tone="blue" />
+            ) : subline ? (
+              <p className="text-[12px] font-semibold uppercase leading-tight tracking-[0.12em] text-[#0e3f94]">({subline.text})</p>
+            ) : null}
+          >
             <ContactLine
-              className="border-t border-[#0e3f94] pt-[4px] text-center text-[11px] font-semibold leading-tight text-gray-700"
+              className="mt-[5px] text-center text-[12px] font-semibold leading-tight text-gray-700 w-full border-t border-[#0e3f94] pt-[4px]"
               address={addressParts}
               phones={phones}
             />
-          </div>
-        )}
+          </BrandLockup>
+        </div>
       </header>
 
       {/* Dotted Delineation Fields (Buyer details in a Single Row) */}
-      <div className="mt-[7px] mb-[9px] text-[11px] font-bold text-[#0e3f94] leading-relaxed">
+      <div className="mt-[7px] mb-[9px] text-[12px] font-bold text-[#0e3f94] leading-relaxed">
         <div className="flex justify-between items-end gap-2.5">
           {/* BILL TO */}
           <div className="flex flex-1 items-end min-w-0">
             <span className="shrink-0 pr-1">BILL TO :</span>
             <div className="flex-1 border-b border-dotted border-[#0e3f94] px-[7px] min-h-5 text-left truncate">
-              <span className={PAD_STYLES.dataTextColor}>{invoice.billing_name_snapshot || '—'}</span>
+              <span className={`text-[14px] ${PAD_STYLES.dataTextColor}`}>{invoice.billing_name_snapshot || '—'}</span>
             </div>
           </div>
 
@@ -210,19 +205,19 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
       <table className="w-full border-collapse mb-0">
         <thead className="border-x-2 border-t-2 border-[#0e3f94]">
           <tr className="border-b border-[#0e3f94] bg-slate-50/50">
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-10 whitespace-nowrap">S.No</th>
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase whitespace-nowrap">DESCRIPTION OF GOODS</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-10 whitespace-nowrap">S.No</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase whitespace-nowrap">DESCRIPTION OF GOODS</th>
             {showHsn && (
-              <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-16 whitespace-nowrap">HSN/SAC</th>
+              <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-16 whitespace-nowrap">HSN/SAC</th>
             )}
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-10 whitespace-nowrap">Qty</th>
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-18 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-10 whitespace-nowrap">Qty</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-18 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
             {discEnabled && (
-              <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-12 whitespace-nowrap">Disc(%)</th>
+              <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-12 whitespace-nowrap">Disc(%)</th>
             )}
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-30 whitespace-nowrap">Taxable Value</th>
-            <th className="border-r border-[#0e3f94] p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-14 whitespace-nowrap">GST %</th>
-            <th className="p-1.5 text-[11px] font-black text-[#0e3f94] text-center uppercase w-24 whitespace-nowrap">Net Amount</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-30 whitespace-nowrap">Taxable Value</th>
+            <th className="border-r border-[#0e3f94] p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-14 whitespace-nowrap">GST %</th>
+            <th className="p-1.5 text-[12px] font-black text-[#0e3f94] text-center uppercase w-24 whitespace-nowrap">Net Amount</th>
           </tr>
         </thead>
         <tbody className="border-x-2 border-[#0e3f94]">
@@ -239,51 +234,51 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                   }`}
               >
                 {/* S.No */}
-                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center`}>
+                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center`}>
                   {idx + 1}
                 </td>
 
                 {/* Description */}
-                <td className={`border-r border-slate-300 text-left py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>
+                <td className={`border-r border-slate-300 text-left py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>
                   {item.description}
                 </td>
 
                 {/* HSN/SAC */}
                 {showHsn && (
-                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-mono whitespace-nowrap`}>
+                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-mono whitespace-nowrap`}>
                     {item.hsn_sac_code || '—'}
                   </td>
                 )}
 
                 {/* Qty */}
-                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-bold`}>
+                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-bold`}>
                   {item.quantity}
                 </td>
 
                 {/* Rate */}
-                <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>
+                <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>
                   {paiseToRupees(item.unit_price_paise).toFixed(2)}
                 </td>
 
                 {/* Disc(%) */}
                 {discEnabled && (
-                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center`}>
+                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center`}>
                     {discountPct > 0 ? `${discountPct.toFixed(1)}%` : '0%'}
                   </td>
                 )}
 
                 {/* Taxable Value */}
-                <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>
+                <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>
                   {paiseToRupees(item.taxable_value_paise).toFixed(2)}
                 </td>
 
                 {/* GST % */}
-                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-mono`}>
+                <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-mono`}>
                   {Number(item.tax_rate_percentage)}%
                 </td>
 
                 {/* Net Amount */}
-                <td className={`text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>
+                <td className={`text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>
                   {paiseToRupees(item.line_total_paise).toFixed(2)}
                 </td>
               </tr>
@@ -300,59 +295,33 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                   key={`pad-${i}`}
                   className={`border-b border-slate-300 hover:bg-slate-50/20 ${isEven ? 'bg-slate-100/60' : 'bg-white'}`}
                 >
-                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center`}>{sNo}</td>
-                  <td className={`border-r border-slate-300 text-left py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
+                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center`}>{sNo}</td>
+                  <td className={`border-r border-slate-300 text-left py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
                   {showHsn && (
-                    <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-mono whitespace-nowrap`}>&nbsp;</td>
+                    <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-mono whitespace-nowrap`}>&nbsp;</td>
                   )}
-                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-bold`}>&nbsp;</td>
-                  <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
+                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-bold`}>&nbsp;</td>
+                  <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
                   {discEnabled && (
-                    <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center`}>&nbsp;</td>
+                    <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center`}>&nbsp;</td>
                   )}
-                  <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
-                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[11px] ${PAD_STYLES.dataTextColor} text-center font-mono`}>&nbsp;</td>
-                  <td className={`text-right py-0.5 px-1.5 text-[11px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
+                  <td className={`border-r border-slate-300 text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
+                  <td className={`border-r border-slate-300 py-0.5 px-1.5 text-[12px] ${PAD_STYLES.dataTextColor} text-center font-mono`}>&nbsp;</td>
+                  <td className={`text-right py-0.5 px-1.5 text-[12px] font-bold ${PAD_STYLES.dataTextColor}`}>&nbsp;</td>
                 </tr>
               );
             });
           })()}
         </tbody>
-        <tfoot>
+        <tfoot className="print:table-row-group print:break-inside-avoid">
           <tr className="border-t-2 border-b-2 border-[#0e3f94]">
             {/* Left: Bank Details (Spanning from S.No to Qty with ZERO left border) */}
             <td
               colSpan={(showHsn ? 1 : 0) + 3}
-              className="py-[3px] px-1 text-[12px] font-bold text-[#0e3f94] align-bottom border-r-2 border-slate-500 border-l-0"
+              data-preview-bank
+              className="pb-[3px] pt-[3px] ps-[5px] pe-1 print:ps-[19px] text-[#0e3f94] align-top border-r-2 border-slate-500 border-l-0"
             >
-              <div className="space-y-[1px]">
-                <span className="text-[13px] font-black border-b border-[#0e3f94] pb-[1px] mb-[3px] inline-block uppercase whitespace-nowrap">
-                  BANK DETAILS:
-                </span>
-                {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
-                  <>
-                    {invoice.bank_name && (
-                      <div className="whitespace-nowrap">
-                        Bank Name : <span className={`${PAD_STYLES.dataTextColor} truncate`}>{invoice.bank_name}</span>
-                      </div>
-                    )}
-                    {invoice.bank_account_number && (
-                      <div className="whitespace-nowrap">
-                        Account No. : <span className={`${PAD_STYLES.dataTextColor} font-mono`}>{invoice.bank_account_number}</span>
-                      </div>
-                    )}
-                    {invoice.bank_ifsc && (
-                      <div className="whitespace-nowrap">
-                        IFSC Code : <span className={`${PAD_STYLES.dataTextColor} font-mono uppercase`}>{invoice.bank_ifsc.toUpperCase()}</span>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="text-slate-600 italic font-normal py-0.5">
-                    Bank details not configured
-                  </div>
-                )}
-              </div>
+              <BankFooter invoice={invoice} />
             </td>
 
             {/* Right: Invoice Summary Box (Spanning precisely from RATE to NET AMOUNT) */}
@@ -366,11 +335,11 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                 };
 
                 return (
-                  <table className="w-full text-[11px] font-bold text-[#0e3f94] border-collapse">
+                  <table className="w-full text-[12px] font-bold text-[#0e3f94] border-collapse">
                     <tbody>
                       {/* Taxable Value */}
                       <tr className="border-b border-[#0e3f94]">
-                        <td colSpan={2} className="py-[3px] px-1 text-[11px] font-bold uppercase text-[#0e3f94]">Taxable Value</td>
+                        <td colSpan={2} className="py-[3px] px-1 text-[12px] font-bold uppercase text-[#0e3f94]">Taxable Value</td>
                         <td className="py-[3px] pr-2 pl-1 text-right text-[12px] font-bold text-zinc-950 whitespace-nowrap">
                           {paiseToRupees(invoice.subtotal_paise).toFixed(2)}
                         </td>
@@ -383,7 +352,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                             <td colSpan={2} className="py-[3px] px-1">
                               <div className="flex items-center gap-[6px]">
                                 <span className="shrink-0 font-bold">Add. CGST</span>
-                                <div className="text-[9px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
+                                <div className="text-[10px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
                                   {activeRates.length > 0 ? (
                                     activeRates.map((rate, i) => (
                                       <span key={rate} className="flex items-center gap-[4px]">
@@ -405,7 +374,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                             <td colSpan={2} className="py-[3px] px-1">
                               <div className="flex items-center gap-[6px]">
                                 <span className="shrink-0 font-bold">Add. {taxLabel}</span>
-                                <div className="text-[9px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
+                                <div className="text-[10px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
                                   {activeRates.length > 0 ? (
                                     activeRates.map((rate, i) => (
                                       <span key={rate} className="flex items-center gap-[4px]">
@@ -432,7 +401,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
                           <td colSpan={2} className="py-[3px] px-1">
                             <div className="flex items-center gap-[6px]">
                               <span className="shrink-0 font-bold">Add. IGST</span>
-                              <div className="text-[9px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
+                              <div className="text-[10px] font-semibold flex flex-wrap items-center gap-[4px] text-[#0e3f94] whitespace-nowrap">
                                 {activeRates.length > 0 ? (
                                   activeRates.map((rate, i) => (
                                     <span key={rate} className="flex items-center gap-[4px]">
@@ -466,8 +435,8 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
 
                       {/* Grand Total */}
                       <tr className="bg-slate-100 font-black">
-                        <td colSpan={2} className="py-[5px] px-1.5 text-[11px] font-black uppercase text-[#0e3f94]">Grand Total</td>
-                        <td className="py-[5px] pr-2 pl-1.5 text-right text-[13px] font-extrabold text-[#0e3f94] font-mono whitespace-nowrap">
+                        <td colSpan={2} className="py-[5px] px-1.5 text-[12px] font-black uppercase text-[#0e3f94]">Grand Total</td>
+                        <td className="py-[5px] pr-2 pl-1.5 text-right text-[14px] font-extrabold text-[#0e3f94] font-mono whitespace-nowrap">
                           {formatPaiseAsInr(invoice.grand_total_paise)}
                         </td>
                       </tr>
@@ -480,13 +449,10 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
         </tfoot>
       </table>
 
-      {/* Full-width Attached Amount in Words Row */}
-      <div className="py-0.5 text-[13px] font-bold text-[#0e3f94] leading-tight border-b-2 border-[#0e3f94] mb-1">
-        Amount in Words : <span className={`${PAD_STYLES.dataTextColor} italic font-bold`}>{amountInWordsFromPaise(invoice.grand_total_paise)}.</span>
-      </div>
+
 
       {/* Footer Info & Signatures */}
-      <div className="text-[11px] font-bold text-[#0e3f94] pt-[1px]">
+      <div className="text-[12px] font-bold text-[#0e3f94] pt-[1px]">
         {/* Row 1: Header / Title */}
         <div className="flex justify-between items-start uppercase leading-tight mb-1">
           <span className="tracking-wider">Terms &amp; Conditions:</span>
@@ -532,7 +498,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
           {showSignatory && (
             <div className="shrink-0 pl-2 flex flex-col items-center justify-end">
               <div className="border-t border-dashed border-[#0e3f94] w-36"></div>
-              <span className="mt-[1px] text-[9px] uppercase tracking-wider leading-none">
+              <span className="mt-[1px] text-[10px] uppercase tracking-wider leading-none">
                 {AUTHORISED_SIGNATORY_LABEL}
               </span>
             </div>
@@ -542,7 +508,7 @@ export function InvoiceTemplate3({ invoice, businessStateCode, hasWatermark, dis
 
       {hasWatermark && (
         <div className="mt-2 pt-1 border-t border-slate-300 text-center select-none print:mt-1">
-          <p className="text-[9px] font-medium text-slate-500 tracking-wider">
+          <p className="text-[10px] font-medium text-slate-500 tracking-wider">
             Generated via Invoice BizFolio (Free Tier)
           </p>
         </div>

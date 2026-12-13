@@ -1,10 +1,10 @@
-import { amountInWordsFromPaise } from '@/lib/pdf/number-to-words';
+import { BankFooter } from './bank-footer';
 import { paiseToRupees, formatPaiseAsInr } from '@/lib/money';
 import { INDIAN_GST_STATES, stateTaxLabel } from '@/lib/gst/indian-states';
 import { InvoiceTemplateProps } from './template-1';
 import { formatIstDate } from '@/lib/invoices/ist-date';
 import { SignatureMark, isSignatureDataUri, AUTHORISED_SIGNATORY_LABEL } from './signature-mark';
-import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, MetaDivider } from './header-parts';
+import { resolveHeaderSubline, TaglinePill, ContactLine, BrandLockup, TaxInvoiceHeading, MetaDivider } from './header-parts';
 
 // ============================================================================
 // CONFIGURABLE DESIGN SYSTEM VARIABLES FOR TEMPLATE 4 (EXECUTIVE PREMIUM)
@@ -14,7 +14,7 @@ const PRINT_STYLES = {
   outerBorder: 'border-2 border-slate-800 p-3 bg-white text-slate-900 shadow-sm print:p-0 print:border-none print:shadow-none',
 
   // Table aesthetics
-  tableHeaderPrimary: 'bg-slate-900 text-white text-[11px] font-bold text-center uppercase tracking-wider p-1',
+  tableHeaderPrimary: 'bg-slate-900 text-white text-[12px] font-bold text-center uppercase tracking-wider p-1',
   tableHeaderSecondary: 'bg-slate-800 text-slate-200 text-[10px] font-bold text-center uppercase p-0.5',
   tableRowEven: 'bg-slate-100/60',
   tableRowHover: 'hover:bg-slate-100/50',
@@ -24,7 +24,7 @@ const PRINT_STYLES = {
 
 // Header info cards (GSTIN, Invoice No & Date): one compact row each, same style on both sides.
 const META_CARD = 'whitespace-nowrap rounded-md border border-slate-300 bg-slate-50 px-2 py-[2px] font-semibold text-slate-800 shadow-xs';
-const META_LABEL = 'text-[10px] font-extrabold uppercase tracking-wide text-slate-600';
+const META_LABEL = 'text-[12px] font-extrabold uppercase tracking-wide text-slate-600';
 
 export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, displayPrefs }: InvoiceTemplateProps) {
   const { discEnabled, showHsn, enableFixedRows, fixedRowsCount, showSignatory } = displayPrefs;
@@ -89,6 +89,10 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
           font-family: 'Century Schoolbook', 'Century', var(--font-lora, 'Lora'), 'TeX Gyre Schola', 'Libre Baskerville', serif !important;
         }
 
+        @media screen {
+          .template-4-root { padding: 12px; }
+        }
+
         @media print {
           @page { size: auto; margin: 0.6cm; }
           body { background-color: white !important; }
@@ -101,15 +105,13 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
       {/* Shared rules live in ./header-parts (BrandLockup, MetaDivider).     */}
       {/* ==================================================================== */}
       <header data-hdr="header" className="flex w-full flex-col items-center mb-[8px]">
-        {/* Row 1: GSTIN card (left) | TAX INVOICE pill (page centre) | Invoice No & Date card (right) */}
-        <div data-hdr="meta" className="grid w-full grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-3 text-[11px] leading-tight">
+        {/* Row 1: GSTIN card (left) | TAX INVOICE (centre) | Invoice No & Date card (right) */}
+        <div data-hdr="meta" className="grid w-full grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-center gap-x-3 text-[12px] leading-tight">
           <div className={`justify-self-start ${META_CARD}`}>
             <span className={META_LABEL}>GSTIN</span>
             <span className="ml-2 font-mono font-bold uppercase text-slate-900">{invoice.seller_gstin_snapshot ? invoice.seller_gstin_snapshot.toUpperCase() : '—'}</span>
           </div>
-          <h2 className="whitespace-nowrap rounded-full border border-slate-900 bg-white px-3 py-[1px] text-[11px] font-black uppercase leading-tight tracking-[0.2em] text-slate-950">
-            <span className="-mr-[0.2em]">TAX INVOICE</span>
-          </h2>
+          <TaxInvoiceHeading className="text-slate-950" />
           <div className={`justify-self-end ${META_CARD}`}>
             <span className="whitespace-nowrap">
               <span className={META_LABEL}>Invoice No</span>
@@ -123,67 +125,63 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
           </div>
         </div>
 
-        {/* Row 2: logo + business name, centred together */}
-        {/* 6px (not 8px): the cards above carry their own padding, so the gap from their text to the logo matches the other templates. */}
         <div className="mt-[6px] w-full">
-          <BrandLockup logoSrc={logoSrc} name={invoice.business_name} nameClassName="tracking-[0.08em] -mr-[0.08em] text-slate-900" />
+          <BrandLockup
+            logoSrc={logoSrc}
+            name={invoice.business_name}
+            nameClassName="tracking-[0.08em] text-slate-900"
+            subline={subline?.kind === 'tagline' ? (
+              <TaglinePill text={subline.text} tone="slate" />
+            ) : subline ? (
+              <p className="text-[12px] font-semibold uppercase leading-tight tracking-[0.12em] text-slate-700">({subline.text})</p>
+            ) : null}
+          >
+            <ContactLine
+              className="mt-[5px] text-center text-[12px] font-semibold leading-tight text-slate-700"
+              address={template4Address}
+              phones={template4Phones}
+            />
+          </BrandLockup>
         </div>
-
-        {/* Row 3: tagline pill, or (nature of business) */}
-        {subline?.kind === 'tagline' && (
-          <div className="mt-[5px] max-w-full">
-            <TaglinePill text={subline.text} tone="slate" />
-          </div>
-        )}
-        {subline?.kind === 'nature' && (
-          <p className="mt-[4px] text-[11px] font-semibold uppercase leading-tight tracking-[0.12em] text-slate-700">({subline.text})</p>
-        )}
-
-        {/* Row 4: address | phone */}
-        <ContactLine
-          className="mt-[5px] max-w-full text-center text-[11px] font-semibold leading-tight text-slate-700"
-          address={template4Address}
-          phones={template4Phones}
-        />
       </header>
 
       {/* ==================================================================== */}
       {/* 2. SINGLE FULL-WIDTH CARD: 2-LINE COMPACT CUSTOMER & SUPPLY DETAILS  */}
       {/* ==================================================================== */}
-      <div className="border border-slate-300 rounded-md bg-white px-3 py-[7px] text-[11.5px] font-semibold text-slate-800 space-y-[5px] mb-2 shadow-xs">
+      <div className="border border-slate-300 rounded-md bg-white px-3 py-[7px] text-[12px] font-semibold text-slate-800 space-y-[5px] mb-2 shadow-xs">
         {/* Line 1: Name, GSTIN, Place of Supply */}
         <div className="flex justify-between items-center w-full">
           <div className="truncate pr-4 flex-1">
-            <span className="text-slate-700 font-extrabold uppercase text-[11px]">BILL TO :</span>{' '}
-            <span className="font-black text-slate-900 text-[12.5px]">{invoice.billing_name_snapshot || '—'}</span>
+            <span className="text-slate-700 font-extrabold uppercase text-[12px]">BILL TO :</span>{' '}
+            <span className="font-black text-slate-900 text-[14px]">{invoice.billing_name_snapshot || '—'}</span>
           </div>
-          <div className="flex gap-6 shrink-0 text-[11.5px]">
+          <div className="flex gap-6 shrink-0 text-[12px]">
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">GSTIN :</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">GSTIN :</span>{' '}
               <span className="font-mono font-bold text-slate-900 uppercase">{invoice.billing_gstin_snapshot ? invoice.billing_gstin_snapshot.toUpperCase() : '—'}</span>
             </div>
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">Place of Supply :</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">Place of Supply :</span>{' '}
               <span className="font-bold text-slate-900">{customerStateName || '—'}</span>
             </div>
           </div>
         </div>
 
         {/* Line 2: Address, Reverse Charge, State Code */}
-        <div className="flex justify-between items-center w-full border-t border-slate-100 pt-[3px] text-[11.5px]">
+        <div className="flex justify-between items-center w-full border-t border-slate-100 pt-[3px] text-[12px]">
           <div className="truncate pr-4 flex-1">
-            <span className="text-slate-700 font-extrabold uppercase text-[11px]">Address :</span>{' '}
+            <span className="text-slate-700 font-extrabold uppercase text-[12px]">Address :</span>{' '}
             <span className="text-slate-800 font-semibold">
               {invoice.billing_address_snapshot?.replace(/\n/g, ', ') || '—'}
             </span>
           </div>
-          <div className="flex gap-6 shrink-0 text-[11.5px]">
+          <div className="flex gap-6 shrink-0 text-[12px]">
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">Reverse Charge :</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">Reverse Charge :</span>{' '}
               <span className="font-bold text-slate-800">No</span>
             </div>
             <div>
-              <span className="text-slate-700 font-extrabold uppercase text-[11px]">Code :</span>{' '}
+              <span className="text-slate-700 font-extrabold uppercase text-[12px]">Code :</span>{' '}
               <span className="font-mono font-bold text-slate-900">{invoice.place_of_supply_state_code || '—'}</span>
             </div>
           </div>
@@ -198,45 +196,45 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
           <thead className="border-x-2 border-t-2 border-slate-800">
             {/* Primary Header Row */}
             <tr className="bg-slate-200 text-slate-955 border-b border-slate-400">
-              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-8 whitespace-nowrap">#</th>
-              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-left pl-2 whitespace-nowrap">DESCRIPTION OF GOODS</th>
+              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-8 whitespace-nowrap">#</th>
+              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-left pl-2 whitespace-nowrap">DESCRIPTION OF GOODS</th>
               {showHsn && (
-                <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-16 whitespace-nowrap">HSN/SAC</th>
+                <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-16 whitespace-nowrap">HSN/SAC</th>
               )}
-              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-9 whitespace-nowrap">Qty</th>
-              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-right pr-1.5 w-16 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
+              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-9 whitespace-nowrap">Qty</th>
+              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-right pr-1.5 w-16 whitespace-nowrap">Rate {invoice.gst_rate_type === 'inclusive' ? '(GST Incl)' : '(GST Excl)'}</th>
 
               {discEnabled && (
-                <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-12 whitespace-nowrap">Disc%</th>
+                <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-12 whitespace-nowrap">Disc%</th>
               )}
 
-              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-right pr-1.5 w-20 whitespace-nowrap">Taxable Val</th>
+              <th rowSpan={2} className="border-r border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-right pr-1.5 w-20 whitespace-nowrap">Taxable Val</th>
 
               {isIntra ? (
                 <>
-                  <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">CGST</th>
-                  <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">{taxLabel}</th>
+                  <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">CGST</th>
+                  <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">{taxLabel}</th>
                 </>
               ) : (
-                <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[10.5px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">IGST</th>
+                <th colSpan={2} className="border-r border-slate-400 border-b border-slate-400 p-0.5 text-[12px] font-extrabold uppercase text-center w-24 bg-slate-200/80 text-slate-900 whitespace-nowrap">IGST</th>
               )}
 
-              <th rowSpan={2} className="p-0.5 text-[10.5px] font-extrabold uppercase text-right pr-1.5 w-22 whitespace-nowrap">Net Amount</th>
+              <th rowSpan={2} className="p-0.5 text-[12px] font-extrabold uppercase text-right pr-1.5 w-22 whitespace-nowrap">Net Amount</th>
             </tr>
 
             {/* Sub-Header Row for Tax Rate & Amount */}
             <tr className="bg-slate-100 text-slate-800 border-b-2 border-slate-800 font-extrabold">
               {isIntra ? (
                 <>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-center uppercase w-9">Rate</th>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-center uppercase w-9">Rate</th>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-center uppercase w-9">Rate</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-center uppercase w-9">Rate</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
                 </>
               ) : (
                 <>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-center uppercase w-9">Rate</th>
-                  <th className="border-r border-slate-400 p-0.5 text-[9.5px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-center uppercase w-9">Rate</th>
+                  <th className="border-r border-slate-400 p-0.5 text-[10px] font-extrabold text-right pr-1 uppercase w-15">Amt</th>
                 </>
               )}
             </tr>
@@ -252,7 +250,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
               return (
                 <tr
                   key={item.id}
-                  className={`border-b border-slate-300 text-[11px] font-semibold text-slate-900 ${isEven ? 'bg-slate-100/60' : 'bg-white'
+                  className={`border-b border-slate-300 text-[12px] font-semibold text-slate-900 ${isEven ? 'bg-slate-100/60' : 'bg-white'
                     }`}
                 >
                   <td className="border-r border-slate-300 py-0.5 text-center text-slate-700 font-extrabold">{idx + 1}</td>
@@ -314,7 +312,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                 return (
                   <tr
                     key={`pad-${i}`}
-                    className={`border-b border-slate-300 text-[11px] font-semibold text-slate-900 ${isEven ? 'bg-slate-100/60' : 'bg-white'}`}
+                    className={`border-b border-slate-300 text-[12px] font-semibold text-slate-900 ${isEven ? 'bg-slate-100/60' : 'bg-white'}`}
                   >
                     <td className="border-r border-slate-300 py-0.5 text-center text-slate-700 font-extrabold">{sNo}</td>
                     <td className="border-r border-slate-300 py-0.5 px-2 text-left font-black text-slate-955">&nbsp;</td>
@@ -346,89 +344,16 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
               });
             })()}
 
-            {/* Total Row */}
-            <tr className="border-b-2 border-slate-800 bg-slate-100 font-extrabold text-[11px] text-slate-900">
-              <td colSpan={2} className="border-r border-slate-300 py-0.5 px-2 text-left uppercase">Total</td>
-              {showHsn && <td className="border-r border-slate-300 py-0.5 px-1"></td>}
-              <td className="border-r border-slate-300 py-0.5 px-1 text-center font-mono font-bold">
-                {invoice.lineItems.reduce((acc, i) => acc + Number(i.quantity), 0)}
-              </td>
-              <td className="border-r border-slate-300 py-0.5 px-1"></td>
-              {discEnabled && (
-                <td className="border-r border-slate-300 py-0.5 px-1"></td>
-              )}
-              <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                {formatPaiseAsInr(invoice.subtotal_paise)}
-              </td>
-              {isIntra ? (
-                <>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_cgst_paise)}
-                  </td>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_sgst_paise)}
-                  </td>
-                </>
-              ) : (
-                <>
-                  <td className="border-r border-slate-300 py-0.5 px-1"></td>
-                  <td className="border-r border-slate-300 py-0.5 px-1.5 text-right font-mono font-bold">
-                    {formatPaiseAsInr(invoice.total_igst_paise)}
-                  </td>
-                </>
-              )}
-              <td className="py-0.5 px-2 text-right font-mono font-black text-slate-950">
-                {formatPaiseAsInr(invoice.grand_total_paise)}
-              </td>
-            </tr>
           </tbody>
-          <tfoot>
+          <tfoot className="print:table-row-group print:break-inside-avoid">
             <tr className="border-t-2 border-b-2 border-slate-800 bg-white">
-              {/* Left: Bank Details Card (Spanning precisely from # to Rate/Discount with ZERO left border) */}
+              {/* Left: Bank Details and amount in words */}
               <td
                 colSpan={(showHsn ? 1 : 0) + (discEnabled ? 1 : 0) + 4}
-                className="py-[3px] px-1 text-[12px] font-bold text-slate-800 align-bottom border-r-2 border-slate-500 border-l-0"
+                data-preview-bank
+                className="pb-[3px] pt-[3px] ps-[5px] pe-1 print:ps-[19px] text-slate-800 align-top border-r-2 border-slate-500 border-l-0"
               >
-                <div className="space-y-[1px] text-[12px] text-slate-800">
-                  <div className="flex justify-between items-center border-b border-slate-200 pb-[1px] mb-[3px]">
-                    <span className="text-[13px] font-black text-slate-700 uppercase tracking-wider whitespace-nowrap">BANK &amp; PAYMENT DETAILS</span>
-                    {(invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc) && (
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 whitespace-nowrap">VERIFIED</span>
-                    )}
-                  </div>
-                  {invoice.bank_name || invoice.bank_account_number || invoice.bank_ifsc ? (
-                    <>
-                      {invoice.bank_name && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">Bank Name:</span>
-                          <span className="font-bold text-slate-900 truncate">{invoice.bank_name}</span>
-                        </div>
-                      )}
-                      {invoice.bank_account_number && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">Account No.:</span>
-                          <span className="font-mono font-black text-slate-900 tracking-wider whitespace-nowrap">{invoice.bank_account_number}</span>
-                        </div>
-                      )}
-                      {invoice.bank_ifsc && (
-                        <div className="flex items-center gap-1.5 whitespace-nowrap">
-                          <span className="w-24 text-slate-700 font-extrabold uppercase text-[11px] shrink-0 whitespace-nowrap">IFSC Code:</span>
-                          <span className="font-mono font-black text-slate-900 uppercase whitespace-nowrap">{invoice.bank_ifsc.toUpperCase()}</span>
-                        </div>
-                      )}
-                      <div className="text-[10px] text-slate-700 font-semibold pt-[3px] border-t border-slate-200 flex justify-between items-center whitespace-nowrap">
-                        <span>Mode: <strong>NEFT / RTGS / UPI</strong></span>
-                        <span>Scan &amp; Pay</span>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="text-slate-600 italic font-normal py-1">
-                      Bank details not configured
-                    </div>
-                  )}
-                </div>
+                <BankFooter invoice={invoice} />
               </td>
 
               {/* Right: Invoice Summary Box (Spanning precisely from TAXABLE VALUE to NET AMOUNT) */}
@@ -445,10 +370,10 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                   };
 
                   return (
-                    <div className="w-full text-[11px] font-bold text-slate-800">
+                    <div className="w-full text-[12px] font-bold text-slate-800">
                       {/* Taxable Value */}
                       <div className="flex justify-between items-center px-2.5 py-[3px] border-b border-slate-200">
-                        <span className="text-[11px] font-black uppercase text-slate-700 tracking-wide">Taxable Amount</span>
+                        <span className="text-[12px] font-black uppercase text-slate-700 tracking-wide">Taxable Amount</span>
                         <span className="font-mono font-black text-slate-900 text-[12px] whitespace-nowrap pl-3">
                           ₹{paiseToRupees(invoice.subtotal_paise).toFixed(2)}
                         </span>
@@ -459,8 +384,8 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                         <>
                           <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
                             <div className="flex items-center gap-2 min-w-0 pr-2">
-                              <span className="text-[11px] font-bold text-slate-700 shrink-0">Add. CGST</span>
-                              <div className="text-[9px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. CGST</span>
+                              <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
                                 {activeRates.length > 0 ? (
                                   activeRates.map((rate, i) => (
                                     <span key={rate} className="flex items-center gap-1.5">
@@ -473,15 +398,15 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                                 )}
                               </div>
                             </div>
-                            <span className="font-mono font-black text-slate-900 text-[11px] whitespace-nowrap pl-3 shrink-0">
+                            <span className="font-mono font-black text-slate-900 text-[12px] whitespace-nowrap pl-3 shrink-0">
                               ₹{formatTaxSummary(invoice.total_cgst_paise)}
                             </span>
                           </div>
 
                           <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
                             <div className="flex items-center gap-2 min-w-0 pr-2">
-                              <span className="text-[11px] font-bold text-slate-700 shrink-0">Add. {taxLabel}</span>
-                              <div className="text-[9px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                              <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. {taxLabel}</span>
+                              <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
                                 {activeRates.length > 0 ? (
                                   activeRates.map((rate, i) => (
                                     <span key={rate} className="flex items-center gap-1.5">
@@ -494,7 +419,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                                 )}
                               </div>
                             </div>
-                            <span className="font-mono font-black text-slate-900 text-[11px] whitespace-nowrap pl-3 shrink-0">
+                            <span className="font-mono font-black text-slate-900 text-[12px] whitespace-nowrap pl-3 shrink-0">
                               ₹{formatTaxSummary(invoice.total_sgst_paise)}
                             </span>
                           </div>
@@ -505,8 +430,8 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                       {!isIntra && (
                         <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
                           <div className="flex items-center gap-2 min-w-0 pr-2">
-                            <span className="text-[11px] font-bold text-slate-700 shrink-0">Add. IGST</span>
-                            <div className="text-[9px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                            <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. IGST</span>
+                            <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
                               {activeRates.length > 0 ? (
                                 activeRates.map((rate, i) => (
                                   <span key={rate} className="flex items-center gap-1.5">
@@ -519,7 +444,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                               )}
                             </div>
                           </div>
-                          <span className="font-mono font-black text-slate-900 text-[11px] whitespace-nowrap pl-3 shrink-0">
+                          <span className="font-mono font-black text-slate-900 text-[12px] whitespace-nowrap pl-3 shrink-0">
                             ₹{formatTaxSummary(invoice.total_igst_paise)}
                           </span>
                         </div>
@@ -527,8 +452,8 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
 
                       {/* Round Off */}
                       <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 text-slate-700">
-                        <span className="text-[11px] italic font-bold">Round Off (+/-)</span>
-                        <span className="font-mono font-bold text-slate-800 text-[11px] whitespace-nowrap pl-3">
+                        <span className="text-[12px] italic font-bold">Round Off (+/-)</span>
+                        <span className="font-mono font-bold text-slate-800 text-[12px] whitespace-nowrap pl-3">
                           {(() => {
                             const diffPaise = invoice.grand_total_paise - (invoice.subtotal_paise + invoice.total_tax_paise);
                             const diffRupees = diffPaise / 100;
@@ -539,8 +464,8 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
 
                       {/* Grand Total */}
                       <div className="bg-slate-200/80 text-slate-955 border-t border-slate-300 px-3 py-[5px] flex justify-between items-center">
-                        <span className="text-[11px] font-black uppercase tracking-wider">GRAND TOTAL</span>
-                        <span className="text-[13px] font-black font-mono tracking-tight whitespace-nowrap pl-3">
+                        <span className="text-[12px] font-black uppercase tracking-wider">GRAND TOTAL</span>
+                        <span className="text-[14px] font-black font-mono tracking-tight whitespace-nowrap pl-3">
                           {formatPaiseAsInr(invoice.grand_total_paise)}
                         </span>
                       </div>
@@ -553,17 +478,12 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
         </table>
       </div>
 
-      {/* ==================================================================== */}
-      {/* 5. AMOUNT IN WORDS RIBBON                                           */}
-      {/* ==================================================================== */}
-      <div className="bg-slate-100/90 border border-slate-300 rounded-md py-0.5 px-3 mb-[3px] text-[13px] font-bold text-slate-800 leading-tight">
-        Amount in Words : <span className="italic font-extrabold text-slate-955">{amountInWordsFromPaise(invoice.grand_total_paise)}.</span>
-      </div>
+
 
       {/* ==================================================================== */}
       {/* 6. TERMS & CONDITIONS & SIGNATURE FOOTER                            */}
       {/* ==================================================================== */}
-      <div className="text-[11px] pt-[1px] font-bold text-slate-900">
+      <div className="text-[12px] pt-[1px] font-bold text-slate-900">
         {/* Row 1: Header / Title */}
         <div className="flex justify-between items-start uppercase leading-tight mb-1">
           <span className="tracking-wider">Terms &amp; Conditions:</span>
@@ -609,7 +529,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
           {showSignatory && (
             <div className="shrink-0 pl-2 flex flex-col items-center justify-end">
               <div className="border-t border-dashed border-slate-800 w-36"></div>
-              <span className="mt-[1px] text-[9px] uppercase tracking-wider leading-none">
+              <span className="mt-[1px] text-[10px] uppercase tracking-wider leading-none">
                 {AUTHORISED_SIGNATORY_LABEL}
               </span>
             </div>
@@ -619,7 +539,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
 
       {hasWatermark && (
         <div className="mt-2 pt-1 border-t border-slate-300 text-center select-none print:mt-1">
-          <p className="text-[9px] font-medium text-slate-500 tracking-wider">
+          <p className="text-[10px] font-medium text-slate-500 tracking-wider">
             Generated via Invoice BizFolio (Free Tier)
           </p>
         </div>

@@ -3,7 +3,9 @@ import path from 'node:path';
 import {
   compilePrintStylesheet,
   renderGeneratedModule,
+  renderBrandScriptModule,
   GENERATED_RELATIVE_PATH,
+  BRAND_SCRIPT_RELATIVE_PATH,
 } from './print-css/compile';
 
 async function main(): Promise<void> {
@@ -13,6 +15,11 @@ async function main(): Promise<void> {
     const content = renderGeneratedModule(css);
     const outputPath = path.join(rootDir, GENERATED_RELATIVE_PATH);
     await writeFile(outputPath, content, 'utf8');
+    await writeFile(
+      path.join(rootDir, BRAND_SCRIPT_RELATIVE_PATH),
+      await renderBrandScriptModule(rootDir),
+      'utf8',
+    );
     const bytes = Buffer.byteLength(content, 'utf8');
     console.log(`Successfully generated ${GENERATED_RELATIVE_PATH} (${bytes} bytes).`);
   } catch (error: unknown) {
