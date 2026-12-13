@@ -148,7 +148,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 2. SINGLE FULL-WIDTH CARD: 2-LINE COMPACT CUSTOMER & SUPPLY DETAILS  */}
       {/* ==================================================================== */}
-      <div className="border border-slate-300 rounded-md bg-white px-3 py-[7px] text-[12px] font-semibold text-slate-800 space-y-[5px] mb-2 shadow-xs">
+      <div className="border border-slate-300 rounded-md bg-white px-2 py-1 text-[12px] font-semibold text-slate-800 space-y-[5px] mb-2 shadow-xs">
         {/* Line 1: Name, GSTIN, Place of Supply */}
         <div className="flex justify-between items-center w-full">
           <div className="truncate pr-4 flex-1">
@@ -351,7 +351,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
               <td
                 colSpan={(showHsn ? 1 : 0) + (discEnabled ? 1 : 0) + 4}
                 data-preview-bank
-                className="pb-[3px] pt-[3px] ps-[5px] pe-1 print:ps-[19px] text-slate-800 align-top border-r-2 border-slate-500 border-l-0"
+                className="pb-[3px] pt-[3px] ps-[1.5px] pe-1 print:ps-[15px] text-slate-800 align-top border-r-2 border-slate-500 border-l-0"
               >
                 <BankFooter invoice={invoice} />
               </td>
@@ -372,7 +372,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                   return (
                     <div className="w-full text-[12px] font-bold text-slate-800">
                       {/* Taxable Value */}
-                      <div className="flex justify-between items-center px-2.5 py-[3px] border-b border-slate-200">
+                      <div className="flex justify-between items-center pl-1 pr-2 py-[3px] border-b border-slate-200">
                         <span className="text-[12px] font-black uppercase text-slate-700 tracking-wide">Taxable Amount</span>
                         <span className="font-mono font-black text-slate-900 text-[12px] whitespace-nowrap pl-3">
                           ₹{paiseToRupees(invoice.subtotal_paise).toFixed(2)}
@@ -382,7 +382,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                       {/* CGST & SGST (Intra-State) - Inline Breakdown beside label */}
                       {isIntra && (
                         <>
-                          <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
+                          <div className="flex justify-between items-center pl-1 pr-2 py-[1px] border-b border-slate-200 bg-slate-50/40">
                             <div className="flex items-center gap-2 min-w-0 pr-2">
                               <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. CGST</span>
                               <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
@@ -403,7 +403,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                             </span>
                           </div>
 
-                          <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
+                          <div className="flex justify-between items-center pl-1 pr-2 py-[1px] border-b border-slate-200 bg-slate-50/40">
                             <div className="flex items-center gap-2 min-w-0 pr-2">
                               <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. {taxLabel}</span>
                               <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
@@ -428,7 +428,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
 
                       {/* IGST (Inter-State) - Inline Breakdown beside label */}
                       {!isIntra && (
-                        <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 bg-slate-50/40">
+                        <div className="flex justify-between items-center pl-1 pr-2 py-[1px] border-b border-slate-200 bg-slate-50/40">
                           <div className="flex items-center gap-2 min-w-0 pr-2">
                             <span className="text-[12px] font-bold text-slate-700 shrink-0">Add. IGST</span>
                             <div className="text-[10px] font-bold text-slate-700 flex flex-wrap items-center gap-1.5 whitespace-nowrap">
@@ -451,7 +451,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                       )}
 
                       {/* Round Off */}
-                      <div className="flex justify-between items-center px-2.5 py-[1px] border-b border-slate-200 text-slate-700">
+                      <div className="flex justify-between items-center pl-1 pr-2 py-[1px] border-b border-slate-200 text-slate-700">
                         <span className="text-[12px] italic font-bold">Round Off (+/-)</span>
                         <span className="font-mono font-bold text-slate-800 text-[12px] whitespace-nowrap pl-3">
                           {(() => {
@@ -463,7 +463,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
                       </div>
 
                       {/* Grand Total */}
-                      <div className="bg-slate-200/80 text-slate-955 border-t border-slate-300 px-3 py-[5px] flex justify-between items-center">
+                      <div className="bg-slate-200/80 text-slate-955 border-t border-slate-300 pl-1 pr-2 py-1 flex justify-between items-center">
                         <span className="text-[12px] font-black uppercase tracking-wider">GRAND TOTAL</span>
                         <span className="text-[14px] font-black font-mono tracking-tight whitespace-nowrap pl-3">
                           {formatPaiseAsInr(invoice.grand_total_paise)}
@@ -485,7 +485,7 @@ export function InvoiceTemplate4({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       <div className="text-[12px] pt-[1px] font-bold text-slate-900">
         {/* Row 1: Header / Title */}
-        <div className="flex justify-between items-start uppercase leading-tight mb-1">
+        <div className="flex justify-between items-start uppercase leading-tight mb-[1.8px]">
           <span className="tracking-wider">Terms &amp; Conditions:</span>
           {showSignatory && (
             <span className="font-black">For {invoice.business_name}</span>
