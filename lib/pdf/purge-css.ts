@@ -33,6 +33,10 @@ function matchBrace(css: string, open: number): number {
   let depth = 0;
   for (let i = open; i < css.length; i++) {
     const ch = css[i];
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
     if (ch === '"' || ch === "'") {
       i = skipString(css, i);
       continue;
@@ -158,10 +162,20 @@ function parse(css: string): CssNode[] {
       i = stop;
       continue;
     }
-    // Find the end of the prelude: "{" (block) or ";" (statement at-rule), skipping strings.
+    // Find the next top-level CSS delimiter. Tailwind arbitrary selectors can
+    // contain escaped punctuation, and unquoted functions can contain semicolons.
     let j = i;
-    while (j < css.length && css[j] !== '{' && css[j] !== ';' && css[j] !== '}') {
-      if (css[j] === '"' || css[j] === "'") j = skipString(css, j);
+    let depth = 0;
+    while (j < css.length) {
+      const ch = css[j];
+      if (ch === '\\') j++;
+      else if (ch === '"' || ch === "'") j = skipString(css, j);
+      else if (ch === '/' && css[j + 1] === '*') {
+        const end = css.indexOf('*/', j + 2);
+        j = end === -1 ? css.length : end + 1;
+      } else if (ch === '(' || ch === '[') depth++;
+      else if (ch === ')' || ch === ']') depth--;
+      else if (depth === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
       j++;
     }
     if (j >= css.length || css[j] === '}') {

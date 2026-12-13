@@ -235,7 +235,7 @@ export function InvoiceTemplate1({ invoice, businessStateCode, hasWatermark, dis
       {/* ==================================================================== */}
       {/* 4. BANK DETAILS & SUMMARY ROW                                        */}
       {/* ==================================================================== */}
-      <div data-invoice-summary className="grid gap-3 mb-3 items-start grid-cols-[var(--invoice-bank-width,5fr)_minmax(0,7fr)]">
+      <div data-invoice-summary className="grid gap-3 mb-3 items-start grid-cols-[minmax(0,var(--invoice-bank-share,5fr))_minmax(min-content,7fr)]">
         {/* Left: Bank Details */}
         <div data-preview-bank className="min-w-0 pt-[2px] ps-[6px] print:ps-5">
           <BankFooter invoice={invoice} />

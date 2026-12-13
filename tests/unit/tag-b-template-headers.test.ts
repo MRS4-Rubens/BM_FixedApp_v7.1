@@ -66,11 +66,11 @@ describe('TAG-B: Header Parts pure components and helpers', () => {
       expect(html).not.toContain('text-[11px]');
     });
 
-    it('uses text-[11px] for text length >= 61 chars', () => {
+    it('keeps the approved 12 px size for long taglines', () => {
       const text61 = 'A'.repeat(61);
       const html = renderToStaticMarkup(createElement(TaglinePill, { text: text61, tone: 'black' }));
-      expect(html).toContain('text-[11px]');
-      expect(html).not.toContain('text-[12px]');
+      expect(html).toContain('text-[12px]');
+      expect(html).not.toContain('text-[11px]');
     });
 
     it('applies black tone classes correctly', () => {

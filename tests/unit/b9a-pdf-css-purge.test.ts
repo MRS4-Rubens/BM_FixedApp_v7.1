@@ -50,6 +50,13 @@ describe('B9a PDF stylesheet trimming', () => {
     expect(purgeCssForHtml(css, '<div class="md:flex"></div>')).toBe('.md\\:flex{display:flex}');
   });
 
+  it('keeps parsing after escapes and delimiters inside CSS functions', () => {
+    const css = String.raw`@layer utilities{.unused\;rule{color:red}.unused\{rule{color:blue}.keep{color:black}}`
+      + '@supports (background:url(data:image/svg+xml;example)){.unused{margin:0}.keep{padding:0}}';
+    expect(purgeCssForHtml(css, '<div class="keep"></div>'))
+      .toBe('@layer utilities{.keep{color:black}}@supports (background:url(data:image/svg+xml;example)){.keep{padding:0}}');
+  });
+
   it('the real print stylesheet shrinks to a fraction for an invoice-sized page', () => {
     const html = '<div class="p-4 text-sm font-bold flex items-center border border-slate-300 w-full"></div>';
     const trimmed = purgeCssForHtml(PRINT_STYLESHEET, html);
