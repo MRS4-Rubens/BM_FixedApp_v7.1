@@ -69,5 +69,42 @@ test.describe('06 - Print Layout & PDF Generation', () => {
     const pdfString = pdfBuffer.toString('latin1');
     expect(pdfString).toContain('%%EOF');
   });
+
+  test('Template 1 keeps printed totals inside the card from a wide window', async ({ page }) => {
+    const invoiceId = loadJourneyState()?.invoiceId;
+    expect(invoiceId, 'The journey must finalize an invoice for the print test').toBeTruthy();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/invoices/${invoiceId}`);
+    await expect(page.locator('#inv-controls')).toBeVisible();
+
+    await page.emulateMedia({ media: 'print' });
+    const card = page.locator('.print\\:block .template-1-root [data-preview-totals]');
+    await expect(card).toBeVisible();
+    await expect(card.getByText('Grand Total', { exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(await page.evaluate(() => window.innerWidth)).toBe(1440);
+
+    // A span can extend past the card's overflow clip even though Playwright sees it as visible.
+    const amounts = card.locator(':scope > div > span:last-child');
+    expect(await amounts.count()).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => amounts.evaluateAll((elements) => elements.map((element) => {
+      const card = element.closest('[data-preview-totals]')!;
+      const bounds = card.getBoundingClientRect();
+      const style = getComputedStyle(card);
+      const left = bounds.left + parseFloat(style.borderLeftWidth);
+      const right = bounds.right - parseFloat(style.borderRightWidth);
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const text = range.getBoundingClientRect();
+      return {
+        amount: element.textContent?.trim(),
+        fits: text.width > 0 && text.left >= left - 0.5 && text.right <= right + 0.5,
+      };
+    }))).toEqual(Array.from({ length: await amounts.count() }, () => ({
+      amount: expect.stringContaining('₹'),
+      fits: true,
+    })));
+  });
 });
 
