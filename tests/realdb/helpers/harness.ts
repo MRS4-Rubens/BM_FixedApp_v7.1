@@ -17,7 +17,7 @@ export interface LoggedErrorEntry {
   readonly meta: Record<string, unknown> | undefined;
 }
 
-export const loggedErrors: LoggedErrorEntry[] = [];
+const loggedErrors: LoggedErrorEntry[] = [];
 
 export function resetLoggedErrors(): void {
   loggedErrors.length = 0;
@@ -34,7 +34,7 @@ export function runAs<T>(user: HarnessUser, fn: () => Promise<T> | T): Promise<T
   return userStorage.run(user, () => Promise.resolve(fn()));
 }
 
-export function currentHarnessUser(): HarnessUser {
+function currentHarnessUser(): HarnessUser {
   const user = userStorage.getStore();
   if (!user) {
     throw new Error('currentHarnessUser() called outside runAs() context');
@@ -42,7 +42,7 @@ export function currentHarnessUser(): HarnessUser {
   return user;
 }
 
-export function tryCurrentHarnessUser(): HarnessUser | null {
+function tryCurrentHarnessUser(): HarnessUser | null {
   return userStorage.getStore() ?? null;
 }
 
