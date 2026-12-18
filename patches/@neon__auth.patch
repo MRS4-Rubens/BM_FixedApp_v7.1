@@ -1,0 +1,17 @@
+diff --git a/dist/next/server/index.js b/dist/next/server/index.js
+--- a/dist/next/server/index.js
++++ b/dist/next/server/index.js
+@@ -15,7 +15,12 @@ async function createNextRequestContext() {
+ 			return extractNeonAuthCookies(headerStore);
+ 		},
+ 		setCookie(name, value, options) {
+-			cookieStore.set(name, value, options);
++			try {
++				cookieStore.set(name, value, options);
++			} catch (error) {
++				// A Next.js Server Component can read a refreshed session but cannot set cookies.
++				if (!(error instanceof Error && error.message.startsWith("Cookies can only be modified in a Server Action or Route Handler."))) throw error;
++			}
+ 		},
+ 		getHeader(name) {
+ 			return headerStore.get(name) ?? null;

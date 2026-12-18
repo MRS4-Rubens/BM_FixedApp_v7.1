@@ -8,8 +8,7 @@ updates:
     groups:
       minor-and-patch: { update-types: [minor, patch] }
     ignore:
-      - dependency-name: '@neondatabase/auth'
-      - dependency-name: '@neondatabase/auth-ui'
+      - dependency-name: '@neon/auth'
       - dependency-name: 'better-auth'
       - dependency-name: '@better-auth/*'
       - dependency-name: '*'

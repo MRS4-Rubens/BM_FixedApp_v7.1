@@ -1,18 +1,20 @@
 # Dependency Security & Management Guide
 
-This document defines the dependency management, vulnerability auditing, override rules, and patching strategy for Bill Matrix (SEC-007).
+This document defines the dependency management, vulnerability auditing, override rules, and patching strategy for Invoice BizFolio (SEC-007).
 
 ---
 
-## 1. Pinned Authentication Stack: `@neondatabase/auth@0.4.2-beta` (Decision D5)
+## 1. Pinned Authentication Stack: `@neon/auth@0.9.0` (Decision D5)
 
 ### Why It Is Pinned
-The application relies on `@neondatabase/auth` pinned exactly to `0.4.2-beta`. Upstream versions in the beta series (such as `0.7.0-beta`) introduce breaking changes across session interfaces, cookie handling, and client plugin contracts. To ensure runtime stability and prevent regressions in production authentication, this dependency is strictly pinned.
+The application pins `@neon/auth` at `0.9.0`, the successor to the deprecated Neon SDK. The reviewed lockfile selects Better Auth 1.7.30. Neon hosts the authentication server. A local package audit cannot establish the hosted server version.
 
-### What Upgrading to `0.7.0-beta` (or Future Versions) Requires
+Three version-specific overrides keep the SDK and Better Auth on one compatible core instance. Neon uses Better Auth’s exact `@better-auth/utils` 0.5.2 and `better-call` 1.4.6. Better Auth uses Neon's `jose` 6.2.5. Without alignment TypeScript infers `emailOtp` as unknown. Check these constraints, the resolved core instances and the real SDK tests on every upgrade. The server uses silent SDK logging to avoid emitting provider request details.
+
+### Upgrade checklist
 Upgrading this dependency must be handled as an independent, thoroughly evaluated engineering task. It cannot be performed via automated Dependabot bumps or casual upgrades. A prospective upgrade requires:
 - Auditing the upstream changelog and breaking changes.
-- Verifying whether `patches/@neondatabase__auth.patch` is still required or if upstream provides native Next.js Server Component support.
+- Verifying whether `patches/@neon__auth.patch` is still required or if upstream provides native Next.js Server Component support.
 - Re-testing all critical authentication flows:
   - User login, logout, and password management.
   - Sign-up email verification and onboarding.
@@ -22,37 +24,28 @@ Upgrading this dependency must be handled as an independent, thoroughly evaluate
 
 ---
 
-## 2. The Neon Auth Patch (`patches/@neondatabase__auth.patch`)
+## 2. The Neon Auth Patch (`patches/@neon__auth.patch`)
 
 ### What It Changes
-In `@neondatabase/auth` `0.4.2-beta`, `createNextRequestContext` in `dist/next/server/index.mjs` attempts to call `cookieStore.set(name, value, options)` unconditionally during request context initialization. In Next.js Server Components, cookies are read-only and attempting to call `cookieStore.set` throws a runtime error.
+In `@neon/auth` `0.9.0`, `createNextRequestContext` in `dist/next/server/index.js` attempts to call `cookieStore.set(name, value, options)` unconditionally during request context initialization. In Next.js Server Components, cookies are read-only and attempting to call `cookieStore.set` throws a runtime error.
 
-The patch wraps `cookieStore.set` in a `try/catch` block:
-```javascript
-setCookie(name, value, options) {
-  try {
-    cookieStore.set(name, value, options);
-  } catch {
-    // In Next.js Server Components, cookies are read-only and modifying them throws.
-    // Silently ignore so getSession() can continue and return the session data safely.
-  }
-}
-```
+The patch ignores only the Next.js read-only cookie mutation error. It rethrows unexpected errors. Verify the adapter with synthetic provider responses and both read-only and writable cookie stores.
 
 ### Consequences and Guarantees
 - **Server Components**: Session refresh cookies cannot be written to the response during a Server Component render pass. The session data is read and verified safely without throwing.
 - **Proxy / Middleware & Server Actions**: Cookie mutation is supported in Route Handlers and Server Actions; session tokens continue to be refreshed and persisted in those contexts.
 
 ### How to Check Upstream Compatibility
-When evaluating a new release of `@neondatabase/auth`:
-1. Inspect `dist/next/server/index.mjs` (or equivalent build output) inside `node_modules/@neondatabase/auth/`.
+When evaluating a new release of `@neon/auth`:
+1. Inspect `dist/next/server/index.js` (or equivalent build output) inside `node_modules/@neon/auth/`.
 2. Check how `createNextRequestContext` handles `setCookie` when invoked within Server Components.
 3. If upstream catches cookie mutation errors or isolates Server Component cookie reading from cookie writing, the patch can be removed from `pnpm-workspace.yaml`. Otherwise, the patch must be ported or regenerated.
 
 ---
 
-### Direct dependencies our own code never imports (keep them)
-- **`@tanstack/react-query`**: no file in `app/`, `components/` or `lib/` imports it, but `@daveyplate/better-auth-tanstack` and `@daveyplate/better-auth-ui` (pulled in by `@neondatabase/auth` / `@neondatabase/auth-ui`) declare it as a **required peer dependency**. Keeping it as a direct dependency makes the peer explicit instead of relying on pnpm auto-installing peers. Remove it only together with the Neon Auth UI stack. (CLEAN-SWEEP reviewer decision; guarded by `tests/unit/clean-sweep-guards.test.ts`.)
+### Retired UI peer
+
+The new SDK no longer brings in Neon Auth UI or the Daveyplate UI packages. We removed their unused peer `@tanstack/react-query` and its Knip exception.
 
 ## 3. Transitive Dependency Overrides (`pnpm-workspace.yaml`)
 
@@ -107,11 +100,9 @@ node scripts/ci/audit-gate.mjs --input audit.json --allowlist security/audit-all
 ```
 
 ### Allowlist Policy and Renewals (`security/audit-allowlist.json`)
-The 10 current allowlisted advisories correspond to `better-auth@1.4.18` server-side vulnerabilities introduced via `@neondatabase/auth@0.4.2-beta`.
-- **Reason**: The Better Auth authentication server is managed and hosted directly by Neon Cloud infrastructure. The Bill Matrix application only imports client-side plugins and cookie parsing utilities (`better-auth/react`, `better-auth/client`, `better-auth/cookies`).
-- **Expiry**: All 10 entries are configured to expire on **`2027-02-28`**.
+The active exception list is empty. The upgrade retired ten exceptions covering the old Better Auth 1.4.18 dependency. The historical decisions and advisory IDs remain in Git history. Preserve the DEP-01 managed-service review by **February 28, 2027**. Check provider evidence separately from the local dependency audit.
 - **picomatch (GHSA-fc5q-39xc-vjpf)**: removed 2026-11-23 (CLEAN-03). GitHub withdrew the advisory on 2026-11-18, so `pnpm audit` no longer reports it and the audit gate flagged the entry as stale.
-- **Launch Review**: Prior to production launch, security leads and maintainers must re-evaluate the status of `@neondatabase/auth` and confirm whether an official upstream update resolving these advisories can be safely adopted.
+- **Launch Review**: Prior to production launch, security leads and maintainers must re-evaluate the status of `@neon/auth` and confirm whether an official upstream update resolving these advisories can be safely adopted.
 
 To add or renew an entry:
 1. Confirm the flaw is either not reachable in the application runtime or mitigated by infrastructure controls.
@@ -138,6 +129,6 @@ These findings do not pose an exploitable vector in Bill Matrix and are intentio
 
 Dependabot is configured with a monthly cadence:
 - **Major updates ignored**: All semver major bumps (`version-update:semver-major`) are ignored across all ecosystems to prevent automated disruption.
-- **Authentication stack ignored**: `@neondatabase/auth`, `@neondatabase/auth-ui`, `better-auth`, and `@better-auth/*` are strictly ignored. All changes to the authentication stack require deliberate manual migration and thorough verification under Decision D5.
+- **Authentication stack ignored**: `@neon/auth`, `better-auth`, and `@better-auth/*` are strictly ignored. All changes to the authentication stack require deliberate manual migration and thorough verification under Decision D5.
 - **GitHub Actions**: Actions dependencies are grouped and audited monthly.
 

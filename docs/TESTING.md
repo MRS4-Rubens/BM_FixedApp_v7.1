@@ -162,9 +162,7 @@ The repo enforces `knip` in CI (Quality gates) to detect dead code and unused fi
    - `config/security-headers.d.mts`: TypeScript declaration companion typing `config/security-headers.mjs` (imported by `next.config.mjs`, `lib/observability/sentry-config.ts`, and unit tests).
    - `scripts/ci/audit-gate-core.d.mts`: TypeScript declaration companion typing `scripts/ci/audit-gate-core.mjs` (imported by audit scripts and unit tests).
 
-2. **Ignored Dependencies (`ignoreDependencies`)**:
-   - `@tanstack/react-query`: Required peer dependency of `@daveyplate/better-auth-*` via Neon Auth client packages (see `docs/security/dependencies.md`).
-   - `postcss-load-config`: Used exclusively as a JSDoc type import in `postcss.config.mjs`.
+2. The old Neon UI peer `@tanstack/react-query` and its Knip exception were retired with the UI stack. The cleanup guard checks that those packages stay out of the application.
 
 3. **Rules (`rules`)**:
    - `types: off` / `nsTypes: off`: Exporting Props, Result, and schema types across domain and UI modules is our established project convention. All other Knip rules remain strictly enabled.

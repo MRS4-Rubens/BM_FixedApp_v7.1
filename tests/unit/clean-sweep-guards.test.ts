@@ -73,15 +73,15 @@ describe('CLEAN-SWEEP: Architecture, Dead Code, and Documentation Guards', () =>
     expect(matches).toEqual([]);
   });
 
-  it('3. @tanstack/react-query stays a direct dependency (required peer of the Neon Auth UI stack) and is documented', () => {
-    // Reviewer decision: our code never imports it, but @daveyplate/better-auth-tanstack / better-auth-ui
-    // (pulled in by @neondatabase/auth) declare it as a required peer. Relying on pnpm auto-installing peers is fragile.
+  it('3. the retired Neon UI stack and its unused query peer stay out of the application', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(ROOT_DIR, 'package.json'), 'utf8')) as {
       dependencies: Record<string, string>;
     };
-    expect(pkg.dependencies['@tanstack/react-query']).toBeTruthy();
-    const deps = fs.readFileSync(path.resolve(ROOT_DIR, 'docs/security/dependencies.md'), 'utf8');
-    expect(deps).toContain('@tanstack/react-query');
+    expect(pkg.dependencies['@neon/auth']).toBeTruthy();
+    expect(pkg.dependencies['@tanstack/react-query']).toBeUndefined();
+    const lock = fs.readFileSync(path.resolve(ROOT_DIR, 'pnpm-lock.yaml'), 'utf8');
+    expect(lock).not.toContain('@neondatabase/auth-ui@');
+    expect(lock).not.toContain('@daveyplate/better-auth-ui@');
   });
 
   it('4. README.md and ARCHITECTURE.md contain none of the banned legacy strings', () => {
