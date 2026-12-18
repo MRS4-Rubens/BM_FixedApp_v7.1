@@ -10,6 +10,8 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // Resolve Next.js subpaths through Vite so SDK tests can mock the request boundary.
+    server: { deps: { inline: ['@neon/auth'] } },
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx'],
     exclude: ['node_modules/**', '.next/**', 'tests/realdb/**'],
     // An empty suite must fail CI loudly instead of passing silently.

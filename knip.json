@@ -15,9 +15,6 @@
     "config/security-headers.d.mts",
     "scripts/ci/audit-gate-core.d.mts"
   ],
-  "ignoreDependencies": [
-    "@tanstack/react-query"
-  ],
   "rules": {
     "types": "off",
     "nsTypes": "off"

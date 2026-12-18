@@ -31,5 +31,9 @@ overrides:
   'minimatch@>=7.0.0 <11.0.7': ^11.0.7
   'glob@>=9.0.0 <14.0.6': ^14.0.6
   'esbuild@<0.25.0': ^0.25.0
+  # Share the exact peer context used by better-auth 1.7.30 for SDK plugin type inference.
+  '@neon/auth@0.9.0>@better-auth/utils': 0.5.2
+  '@neon/auth@0.9.0>better-call': 1.4.6
+  'better-auth@1.7.30>jose': 6.2.5
 patchedDependencies:
-  '@neondatabase/auth': patches/@neondatabase__auth.patch
+  '@neon/auth': patches/@neon__auth.patch

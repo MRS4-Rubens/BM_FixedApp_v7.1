@@ -217,14 +217,14 @@ Operational procedures in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md):
 - [docs/STATUTORY_ARCHIVAL_BLUEPRINT.md](docs/STATUTORY_ARCHIVAL_BLUEPRINT.md): Long-term legal retention architecture and planned 8-year financial year archival design.
 - [docs/e2e-staging-setup.md](docs/e2e-staging-setup.md): Playwright E2E set-up: the PR built and started on the CI runner, the test database, secrets and safety guards.
 - [docs/LAUNCH_CHECKLIST.md](docs/LAUNCH_CHECKLIST.md): Launch decisions, account set-up for test and production, environment variables, go-live tests and the switch.
-- [docs/security/dependencies.md](docs/security/dependencies.md): Dependency security policy, `@neondatabase/auth` pinning, server component cookie patch, and CI audit gate.
+- [docs/security/dependencies.md](docs/security/dependencies.md): Dependency security policy, `@neon/auth` pinning, server component cookie patch, and CI audit gate.
 - [e2e/README.md](e2e/README.md): Playwright end-to-end test suite structure, Page Object Models, test execution modes, and safety models.
 
 > **Note on Historical Records**: Files located in `docs/reports/` and `docs/BM_FinApp_v1.1_Production-Readiness Audit.md` are archived milestone completion reports and audit baselines. They are preserved for historical auditability and are not actively maintained.
 
 ## Dependencies & Security
 
-Every CI run audits production dependencies with a blocking gate (`scripts/ci/audit-gate.mjs`); high/critical advisories fail CI unless they are on an expiring, reviewed allowlist (`security/audit-allowlist.json`). Transitive packages get same-major security floors via `pnpm-workspace.yaml` overrides. The core authentication dependency `@neondatabase/auth` is pinned to `0.4.2-beta` with a Server Component cookie patch (`patches/@neondatabase__auth.patch`). See [docs/security/dependencies.md](docs/security/dependencies.md) for full details on dependency policies, overrides, and the audit allowlist.
+Every CI run audits production dependencies with a blocking gate (`scripts/ci/audit-gate.mjs`); high/critical advisories fail CI unless they are on an expiring, reviewed allowlist (`security/audit-allowlist.json`). Transitive packages get same-major security floors via `pnpm-workspace.yaml` overrides. The core authentication dependency `@neon/auth` is pinned to `0.9.0` with a Server Component cookie patch (`patches/@neon__auth.patch`). See [docs/security/dependencies.md](docs/security/dependencies.md) for full details on dependency policies, overrides, and the audit allowlist.
 
 ## Project Status
 

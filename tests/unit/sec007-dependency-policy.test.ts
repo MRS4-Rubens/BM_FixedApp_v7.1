@@ -7,24 +7,24 @@ import { validateAllowlist } from '../../scripts/ci/audit-gate-core.mjs';
 describe('SEC-007: Dependency Security Policies', () => {
   const rootDir = process.cwd();
 
-  it('keeps @neondatabase/auth pinned strictly to 0.4.2-beta in package.json', () => {
+  it('keeps @neon/auth pinned strictly to 0.9.0 in package.json', () => {
     const pkgPath = path.join(rootDir, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    expect(pkg.dependencies['@neondatabase/auth']).toBe('0.4.2-beta');
+    expect(pkg.dependencies['@neon/auth']).toBe('0.9.0');
   });
 
-  it('defines patchedDependencies for @neondatabase/auth pointing to existing patch file', () => {
+  it('defines patchedDependencies for @neon/auth pointing to existing patch file', () => {
     const workspacePath = path.join(rootDir, 'pnpm-workspace.yaml');
     const workspaceContent = fs.readFileSync(workspacePath, 'utf8');
 
     expect(workspaceContent).toContain(
-      "'@neondatabase/auth': patches/@neondatabase__auth.patch"
+      "'@neon/auth': patches/@neon__auth.patch"
     );
 
     const patchFilePath = path.join(
       rootDir,
       'patches',
-      '@neondatabase__auth.patch'
+      '@neon__auth.patch'
     );
     expect(fs.existsSync(patchFilePath)).toBe(true);
   });
@@ -64,21 +64,24 @@ describe('SEC-007: Dependency Security Policies', () => {
     const allowlist = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
     expect(validateAllowlist(allowlist)).toBe(true);
 
-    expect(allowlist.entries.length).toBeGreaterThanOrEqual(10);
-    // Only owner-approved packages may be allowlisted: the Neon Auth stack (D5). (picomatch was removed in CLEAN-03: advisory withdrawn.)
-    const approvedPackages = ['better-auth'];
-    for (const entry of allowlist.entries) {
-      expect(approvedPackages).toContain(entry.package);
-      expect(entry.expires <= '2027-02-28').toBe(true);
-    }
+    expect(allowlist.entries).toEqual([]);
   });
 
-  it('configures .github/dependabot.yml and ignores @neondatabase/auth and better-auth', () => {
+  it('keeps the reviewed Better Auth runtime and core aligned in the lockfile', () => {
+    const lock = fs.readFileSync(path.join(rootDir, 'pnpm-lock.yaml'), 'utf8');
+    const packages = lock.split('\nsnapshots:')[0].split('\npackages:')[1];
+    const versions = [...packages.matchAll(/^  '?(better-auth|@better-auth\/core)@([^'\s:]+)'?:$/gm)]
+      .map(([, name, version]) => name + '@' + version).sort();
+    expect(versions).toEqual(['@better-auth/core@1.7.30', 'better-auth@1.7.30']);
+    expect(packages).not.toContain('@neondatabase/auth@');
+  });
+
+  it('configures .github/dependabot.yml and ignores @neon/auth and better-auth', () => {
     const dependabotPath = path.join(rootDir, '.github', 'dependabot.yml');
     expect(fs.existsSync(dependabotPath)).toBe(true);
 
     const dependabotContent = fs.readFileSync(dependabotPath, 'utf8');
-    expect(dependabotContent).toContain("dependency-name: '@neondatabase/auth'");
+    expect(dependabotContent).toContain("dependency-name: '@neon/auth'");
     expect(dependabotContent).toContain("dependency-name: 'better-auth'");
   });
 });
